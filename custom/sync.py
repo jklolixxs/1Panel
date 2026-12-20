@@ -86,7 +86,10 @@ def stage(path, kind, before, after, info):
     if count != 1:
         raise ValueError("Installer version field missing")
     ctl.write_text(content, encoding="utf-8")
-    git("add", "--", str(STATE), "custom/installer/1pctl", directory=path)
+    quick = path/"custom/installer/quick_start.sh"
+    content = quick.read_text(encoding="utf-8")
+    quick.write_text(content.replace("PANEL_CUSTOM_VERSION:-"+before["version"], "PANEL_CUSTOM_VERSION:-"+info["version"]), encoding="utf-8")
+    git("add", "--", str(STATE), "custom/installer/1pctl", "custom/installer/quick_start.sh", directory=path)
     git("diff", "--cached", "--stat", directory=path)
 
 
@@ -112,14 +115,13 @@ def propose(kind, before, after, publish):
             commit = sha(git("rev-parse", "HEAD", directory=tree))
             git("push", "origin", commit+":"+ref, directory=tree)
             print("Candidate:", "https://github.com/"+FORK+"/compare/main..."+branch)
-            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
-                print(kind+"="+commit, file=out)
             try:
                 call("gh", "api", "--method", "POST", "repos/"+FORK+"/pulls",
                      "-f", "head="+branch, "-f", "base=main", "-f", "title="+title,
                      "-F", "draft=true", "-f", "body=仅在个人 Fork 内同步。合并前检查构建结果、HTTPS 与联动回归。")
             except subprocess.CalledProcessError:
                 print("::warning::Draft PR unavailable. Candidate is available on the fork.")
+            return commit
         finally:
             git("worktree", "remove", "--force", str(tree))
 
@@ -135,6 +137,7 @@ def main():
     after = latest()
     print("Current upstream:", after)
     errors = []
+    commits = []
     for kind in ("panel", "installer"):
         if opts.kind not in (kind, "all"):
             continue
@@ -147,10 +150,17 @@ def main():
             if version(after["tag"]) <= version(before["tag"]):
                 raise SystemExit("Refusing an upstream downgrade or retag")
         try:
-            propose(kind, before, after, opts.publish)
+            candidate = propose(kind, before, after, opts.publish)
+            if candidate:
+                commits.append(candidate)
         except (ValueError, subprocess.CalledProcessError) as exc:
             errors.append(kind)
             print("::error::", kind, str(exc))
+    if opts.publish:
+        if not commits and os.environ.get("GITHUB_EVENT_NAME") == "workflow_dispatch":
+            commits.append(sha(os.environ["GITHUB_SHA"]))
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
+            print("commits="+json.dumps(commits), file=out)
     if errors:
         raise SystemExit("Review required: " + ", ".join(errors))
 

@@ -1,0 +1,57 @@
+name: Personal upstream check
+on:
+  schedule:
+    - cron: '17 * * * *'
+  workflow_dispatch:
+permissions: {}
+concurrency:
+  group: personal-stable-sync
+  cancel-in-progress: false
+jobs:
+  check:
+    if: github.repository == 'jklolixxs/1Panel' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      commits: ${{ steps.sync.outputs.commits }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Fetch upstream into fork-only candidate branches
+        id: sync
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git remote set-url --push origin https://github.com/jklolixxs/1Panel.git
+          git config --local credential.https://github.com.helper '!gh auth git-credential'
+          python3 custom/sync.py --publish
+  verify:
+    needs: check
+    if: always() && github.repository == 'jklolixxs/1Panel' && github.ref == 'refs/heads/main' && needs.check.outputs.commits && needs.check.outputs.commits != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        commit: ${{ fromJSON(needs.check.outputs.commits) }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09
+        with:
+          ref: ${{ matrix.commit }}
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38
+        with:
+          node-version: '24.24.0'
+          package-manager-cache: false
+      - run: bash custom/verify.sh
