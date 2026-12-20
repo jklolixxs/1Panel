@@ -87,3 +87,5 @@ superpowers
 /core/cmd/server/web/static/personal.webmanifest
 /custom/services/services
 /custom/services/services.exe
+/custom/__pycache__/
+/custom/tests/__pycache__/

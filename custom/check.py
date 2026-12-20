@@ -4,6 +4,7 @@ import sys
 from pathlib import Path
 
 required = {
+    'core/constant/common.go': ['"/websites/xray"', '"/personal"', '"/personal/mobile"', '"/personal/waf"', '"/personal/nodes"', '"/personal/reports"', '"/personal/monitor"', '"/personal/sync"', '"/personal/integrity"', '"/personal/availability"', '"/personal/appearance"'],
     'core/server/server.go': ['server.ServeTLS(', 'constant.CertStore.Load()'],
     'core/init/hook/hook.go': ['paneltls.Bootstrap', 'global.CONF.Conn.SSL = constant.StatusEnable'],
     'core/app/service/setting.go': ['req.SSL != constant.StatusEnable'],

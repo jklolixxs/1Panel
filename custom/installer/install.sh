@@ -434,7 +434,16 @@ function Check_Root() {
 }
 
 function Prepare_System(){
-    if which 1panel >/dev/null 2>&1; then
+    local file
+    for file in /usr/{local/,}bin/{1panel,1panel-core,1panel-agent,1pctl} \
+                /etc/systemd/system/{1panel-core,1panel-agent}.service /etc/1panel/agent.sock; do
+        if [[ -e $file || -L $file ]]; then
+            log "$TXT_PANEL_ALREADY_INSTALLED"
+            echo "Existing panel component: $file. The fresh installer will not overwrite it." >&2
+            exit 1
+        fi
+    done
+    if command -v 1panel >/dev/null 2>&1 || command -v 1pctl >/dev/null 2>&1; then
         log "$TXT_PANEL_ALREADY_INSTALLED"
         exit 1
     fi
@@ -1071,9 +1080,6 @@ function Set_Password(){
 
 init_configure() {
     install -m 0755 ./1panel-core /usr/local/bin/1panel-core || exit 1
-    if [[ -e /usr/bin/1panel ]]; then
-        rm -f /usr/bin/1panel
-    fi
     ln -s /usr/local/bin/1panel-core /usr/bin/1panel >/dev/null 2>&1
     if [[ ! -f /usr/bin/1panel-core ]]; then
         ln -s /usr/local/bin/1panel-core /usr/bin/1panel-core >/dev/null 2>&1
@@ -1125,7 +1131,7 @@ init_configure() {
     if [[ -f source.json ]]; then
         install -m 0755 upgrade.sh /usr/local/lib/1panel-custom/upgrade.sh || exit 1
         install -m 0644 source.json /usr/local/lib/1panel-custom/source.json || exit 1
-        install -m 0644 release.pub /usr/local/lib/1panel-custom/release.pub || exit 1
+        install -m 0644 release.pub kvm.sha256 /usr/local/lib/1panel-custom/ || exit 1
     fi
 }
 
@@ -1226,6 +1232,18 @@ function Get_Ip(){
         LOCAL_IP=$(ip -o -4 addr show scope global 2>/dev/null | awk 'NR==1 {split($4,a,"/");print a[1]}')
     fi
     LOCAL_IP=${LOCAL_IP:-127.0.0.1}
+    if command -v python3 >/dev/null; then
+        python3 -I - "${PANEL_PUBLIC_IP:-local}" <<'PY' || exit 1
+import ipaddress,sys
+try:
+    if sys.argv[1]!="local":
+        ip=ipaddress.ip_address(sys.argv[1])
+        if ip.is_unspecified or ip.is_multicast or "%" in sys.argv[1]:
+            raise ValueError()
+except ValueError:
+    raise SystemExit("PANEL_PUBLIC_IP expects a management IPv4 or IPv6 address, or local")
+PY
+    fi
     PUBLIC_IP=${PANEL_PUBLIC_IP:-}
     if [[ -z $PUBLIC_IP ]]; then
         PUBLIC_IP=$(curl -fsS --max-time 5 https://api64.ipify.org 2>/dev/null || true)
@@ -1274,6 +1292,10 @@ function Show_Result(){
 
 function main(){
     Check_Root
+    if command -v flock >/dev/null && [[ -d /run ]]; then
+        exec 9>/run/1panel-custom-upgrade.lock
+        flock -n 9 || { echo "Another installation is in progress" >&2; exit 1; }
+    fi
     if [[ -e "$CURRENT_DIR/FILES.sha256" ]]; then
         (cd "$CURRENT_DIR" && sha256sum --check --quiet FILES.sha256) || exit 1
     fi

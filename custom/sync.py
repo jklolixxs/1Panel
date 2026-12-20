@@ -81,16 +81,16 @@ def stage(path, kind, before, after, info):
         ):
             raise ValueError("Protected file changed: " + name)
     info[kind] = nd
-    (path/STATE).write_text(json.dumps(info, indent=2)+"\n", encoding="utf-8")
+    (path/STATE).write_text(json.dumps(info, indent=2)+"\n", encoding="utf-8", newline="\n")
     ctl = path/"custom/installer/1pctl"
     content, count = re.subn("^ORIGINAL_VERSION=.*$", "ORIGINAL_VERSION="+info["version"],
                              ctl.read_text(encoding="utf-8"), flags=re.M)
     if count != 1:
         raise ValueError("Installer version field missing")
-    ctl.write_text(content, encoding="utf-8")
+    ctl.write_text(content, encoding="utf-8", newline="\n")
     quick = path/"custom/installer/quick_start.sh"
     content = quick.read_text(encoding="utf-8")
-    quick.write_text(content.replace("PANEL_CUSTOM_VERSION:-"+before["version"], "PANEL_CUSTOM_VERSION:-"+info["version"]), encoding="utf-8")
+    quick.write_text(content.replace("PANEL_CUSTOM_VERSION:-"+before["version"], "PANEL_CUSTOM_VERSION:-"+info["version"]), encoding="utf-8", newline="\n")
     git("add", "--", str(STATE), "custom/installer/1pctl", "custom/installer/quick_start.sh", directory=path)
     git("diff", "--cached", "--stat", directory=path)
 

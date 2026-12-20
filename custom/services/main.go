@@ -254,13 +254,21 @@ func run(mode string) error {
 			fmt.Println("Configuration OK")
 			return nil
 		}
-		a, auth, err := newApp(dirName, c)
+		// systemd supplies one private state and runtime directory per instance.
+		dir, socket := dirName, socketName
+		if path := os.Getenv("STATE_DIRECTORY"); filepath.IsAbs(path) {
+			dir = path
+		}
+		if path := os.Getenv("RUNTIME_DIRECTORY"); filepath.IsAbs(path) {
+			socket = filepath.Join(path, "control.sock")
+		}
+		a, auth, err := newApp(dir, c)
 		if err != nil {
 			return err
 		}
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
-		return a.run(ctx, socketName, auth)
+		return a.run(ctx, socket, auth)
 	default:
 		return errors.New("usage: personal serve | check | id | status | publish | unpublish")
 	}

@@ -68,6 +68,7 @@ function usage() {
     echo -e "  ${RED}uninstall${NC}                   ${YELLOW}$TXT_PANEL_SERVICE_UNINSTALL${NC}"
     echo -e "  ${GREEN}user-info${NC}                   ${YELLOW}$TXT_PANEL_SERVICE_USER_INFO${NC}"
     echo -e "  ${GREEN}user-list${NC}                   ${YELLOW}$TXT_PANEL_SERVICE_USER_LIST${NC}"
+    echo "  kvm install-helper          Fetch the optional, checksum-pinned upstream Linux amd64 helper"
     echo "  personal                    enable | reload | disable | id | status | publish | unpublish"
     echo "  edge                        Xray / OpenResty · install-deps | enable | disable | status"
     echo -e "  ${GREEN}listen-ip${NC}                   ${YELLOW}$TXT_PANEL_SERVICE_LISTEN_IP${NC}"
@@ -404,6 +405,27 @@ function update() {
 
 function main() {
     case "${action}" in
+        kvm)
+            check_root
+            [[ "$target" == install-helper && "$(uname -m)" == x86_64 ]] || { echo "Usage: 1pctl kvm install-helper (Linux amd64)"; exit 2; }
+            (
+                set -euo pipefail
+                destination=/usr/local/bin/1panel-kvm
+                if [[ -e $destination || -L $destination ]]; then
+                    echo "Existing 1panel-kvm left untouched." >&2
+                    exit 1
+                fi
+                tmp=$(mktemp -d /usr/local/bin/.1panel-kvm-XXXXXXXX)
+                trap 'rm -rf -- "$tmp"' EXIT
+                cd "$tmp"
+                curl --proto '=https' --proto-redir '=https' --fail --location --retry 3 --connect-timeout 15 --max-time 300 \
+                    https://resource.fit2cloud.com/1panel/resource/kvm/1panel-kvm-amd64 --output 1panel-kvm-amd64
+                awk '$2=="1panel-kvm-amd64"' /usr/local/lib/1panel-custom/kvm.sha256 | sha256sum -c -
+                chmod 0755 1panel-kvm-amd64
+                ln -T 1panel-kvm-amd64 "$destination"
+            )
+            exit $?
+            ;;
         personal)
             check_root
             exec bash /usr/local/lib/1panel-custom/personal/control.sh "${target}" "${extra_args[@]}"

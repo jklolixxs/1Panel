@@ -149,7 +149,7 @@ const reload = async (silent = false) => {
 watch(
     section,
     () => {
-        if (all.includes(section.value)) {
+        if (active && all.includes(section.value)) {
             report.value = undefined;
             services.value = undefined;
             loadedAt.value = 0;
@@ -162,10 +162,13 @@ const timer = setInterval(() => {
     if (active && !document.hidden && section.value === 'mobile' && !busy.value) reload(true);
 }, 60000);
 onActivated(() => {
+    const returning = !active;
     active = true;
+    if (returning && all.includes(section.value)) reload();
 });
 onDeactivated(() => {
     active = false;
+    seq++;
 });
 onBeforeUnmount(() => {
     clearInterval(timer);
@@ -380,7 +383,12 @@ onBeforeUnmount(() => {
     }
     @media (max-width: 1120px) {
         .small-tabs {
-            display: flex;
+            display: inline-flex;
+            width: 100%;
+            .el-select__wrapper {
+                width: 100%;
+                min-height: 40px;
+            }
         }
         .wide-tabs {
             display: none;

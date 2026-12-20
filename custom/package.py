@@ -80,7 +80,9 @@ def main():
     for name in ("1panel-personal.service","control.sh"):
         files["personal/"+name]=Path("custom/services")/name
     files["LICENSE"]=Path("LICENSE")
+    files["INSTALLER-LICENSE"]=Path("custom/installer/LICENSE")
     files["README.md"]=Path("README.md")
+    files["kvm.sha256"]=Path("custom/kvm.sha256")
     files["release.pub"]=Path("custom/release.pub")
     files["source.json"]=(json.dumps(dict(manifest,commit=commit),indent=2)+"\n").encode()
     hashes = [(digest(v) if isinstance(v,Path) else hashlib.sha256(v).hexdigest())+"  "+k+"\n" for k,v in sorted(files.items())]

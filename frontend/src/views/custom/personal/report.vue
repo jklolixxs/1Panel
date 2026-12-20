@@ -107,7 +107,7 @@
                     <div class="chart" v-if="traffic.requests">
                         <div class="plot">
                             <el-tooltip
-                                v-for="point in traffic.trend"
+                                v-for="(point, index) in traffic.trend"
                                 :key="point.time"
                                 placement="top"
                                 :content="
@@ -126,7 +126,7 @@
                                         '--errors': (100 * point.codes[4]) / peak + '%',
                                     }"
                                 >
-                                    <span v-if="point.requests === peak">{{ num(point.requests) }}</span>
+                                    <span v-if="index === peakIndex">{{ num(point.requests) }}</span>
                                 </button>
                             </el-tooltip>
                         </div>
@@ -142,7 +142,14 @@
                     <h3>响应状态码</h3>
                     <div class="status-line" v-for="(n, i) in traffic.codes" :key="i">
                         <span>{{ i + 1 }}xx</span>
-                        <div><i :style="{ background: colors[i], width: ratio(n, traffic.requests) || '0' }"></i></div>
+                        <div>
+                            <i
+                                :style="{
+                                    background: colors[i],
+                                    width: traffic.requests ? ratio(n, traffic.requests) : '0%',
+                                }"
+                            ></i>
+                        </div>
                         <strong>{{ num(n) }}</strong>
                         <small>{{ ratio(n, traffic.requests) }}</small>
                     </div>
@@ -375,6 +382,7 @@ const issues = computed(() => {
     return list;
 });
 const peak = computed(() => Math.max(1, ...traffic.value.trend.map((p) => p.requests)));
+const peakIndex = computed(() => traffic.value.trend.findIndex((p) => p.requests === peak.value));
 const colors = ['#8395ad', '#109b7a', '#3478ef', '#dd8c20', '#dc4b51'];
 const ratio = (value: number, total: number) => (total ? pct((value / total) * 100) : '—');
 const tick = (ms: number) =>

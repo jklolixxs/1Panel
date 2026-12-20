@@ -15,7 +15,10 @@ ctl=$bin/1pctl
 base=$(sed -n 's/^BASE_DIR=//p' "$ctl")
 [[ $base =~ ^/[[:alnum:]_./-]+$ && $base != *..* ]] || exit 1
 panel="$base/1panel"
-[[ -s $panel/db/core.db && -s $panel/secret/server.key && ! -L $panel/db && ! -L $panel/secret ]] || exit 1
+[[ -s $panel/db/core.db && -s $panel/secret/server.key ]] || exit 1
+for dest in "$lib" "$lib/edge" "$lib/personal" "$panel" "$panel/db" "$panel/secret" "$panel/personal" "$panel/custom-backups"; do
+    [[ ! -L $dest ]] || { echo 'Unexpected symbolic link in installation. Aborting.' >&2; exit 1; }
+done
 backup="$panel/custom-backups"
 install -d -m 0700 "$backup"
 trial=$(mktemp -d "$backup/$(date -u +%Y%m%dT%H%M%SZ)-XXXXXXXX")
@@ -77,7 +80,7 @@ PY
             if ((edge)); then
                 curl --noproxy '*' -fsS --unix-socket /run/1panel-edge/control.sock --max-time 4 \
                     -H 'Content-Type: application/json' -d '{"op":"status","input":{}}' http://local/run 2>/dev/null |
-                    python3 -I -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if s["state"] in ("running","empty","stopped") else 1)' || { sleep 2; continue; }
+                    python3 -I -c 'import json,sys; s=json.load(sys.stdin); sys.exit(0 if s["state"]=="running" or (not s["desired"] and s["state"] in ("empty","stopped")) else 1)' || { sleep 2; continue; }
             fi
             return 0
         fi
@@ -145,10 +148,15 @@ else
     if [[ -f /etc/systemd/system/1panel-personal.service ]]; then
         install -m 0644 personal/1panel-personal.service /etc/systemd/system/
     fi
+    # Do not carry retired modules from an earlier version into the new tree.
+    displaced=$(mktemp -d "$lib/.old-edge-XXXXXXXX")
+    mv "$lib/edge" "$displaced/edge"
     cp -r edge "$lib/"
     chown -R root:root "$lib/edge"
     chmod -R u=rwX,go=rX "$lib/edge"
-    install -m 0644 source.json "$lib/source.json"
+    # Keep the old copy in the private upgrade snapshot, outside the live program.
+    mv "$displaced" "$trial/displaced-edge"
+    install -m 0644 source.json kvm.sha256 "$lib/"
     install -m 0755 upgrade.sh "$lib/upgrade.sh"
     if [[ -f /etc/systemd/system/1panel-edge.service ]]; then install -m 0644 edge/1panel-edge.service /etc/systemd/system/; fi
     python3 -I - "$ctl" <<'PY'
