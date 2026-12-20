@@ -4,7 +4,11 @@
             :buttons="[
                 {
                     label: i18n.global.t('menu.website', 2),
-                    path: '/websites',
+                    name: 'Website',
+                },
+                {
+                    label: i18n.global.t('menu.xray'),
+                    name: 'PersonalXray',
                 },
             ]"
         />

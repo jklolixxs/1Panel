@@ -2,6 +2,7 @@
     <div class="edge-page">
         <RouterButton :buttons="tabs" />
         <LayoutContent title="OpenResty 与 Xray">
+            <template #title><h2 class="edge-title">OpenResty 与 Xray</h2></template>
             <template #main>
                 <section class="edge" v-loading="loading">
                     <el-alert
@@ -249,7 +250,7 @@ const tabs = computed(() =>
         ['dnsRecord', '/dns-record'],
         ['template', '/templates'],
         ['runtime', '/runtimes/php'],
-    ].map(([name, path]) => ({ label: i18n.global.t('menu.' + name), path: '/websites' + path })),
+    ].map(([name, path]) => ({ label: i18n.global.t('menu.' + name), ...(path ? { path: '/websites' + path } : { name: 'Website' }) })),
 );
 const installCommand = 'sudo 1pctl edge install-deps';
 const enableCommand = 'sudo 1pctl edge enable';
@@ -343,6 +344,14 @@ async function apply() {
 onMounted(reload);
 </script>
 <style scoped>
+.edge-title {
+    font-size: 16px;
+    font-weight: 600;
+    border-inline-start: 4px solid var(--el-color-primary);
+    padding-inline-start: 10px;
+    line-height: 1.12;
+    margin: 0;
+}
 .edge {
     min-height: 200px;
     overflow-wrap: anywhere;
