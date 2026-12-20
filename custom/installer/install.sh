@@ -1119,6 +1119,11 @@ init_configure() {
     cp -r ./edge /usr/local/lib/1panel-custom/ || exit 1
     chown -R root:root /usr/local/lib/1panel-custom/edge || exit 1
     chmod -R u=rwX,go=rX /usr/local/lib/1panel-custom/edge || exit 1
+    if [[ -f source.json ]]; then
+        install -m 0755 upgrade.sh /usr/local/lib/1panel-custom/upgrade.sh || exit 1
+        install -m 0644 source.json /usr/local/lib/1panel-custom/source.json || exit 1
+        install -m 0644 release.pub /usr/local/lib/1panel-custom/release.pub || exit 1
+    fi
 }
 
 install_and_configure() {
@@ -1266,6 +1271,9 @@ function Show_Result(){
 
 function main(){
     Check_Root
+    if [[ -e "$CURRENT_DIR/FILES.sha256" ]]; then
+        (cd "$CURRENT_DIR" && sha256sum --check --quiet FILES.sha256) || exit 1
+    fi
     Prepare_System
     for cmd in openssl curl ip; do
         command -v "$cmd" >/dev/null || { echo "Missing dependency: $cmd" >&2; exit 1; }

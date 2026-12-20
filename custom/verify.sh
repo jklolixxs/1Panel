@@ -2,7 +2,7 @@
 # Run in a fresh Linux checkout, without deployment credentials.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-for file in custom/installer/{install.sh,1pctl,quick_start.sh} custom/edge/control.sh; do bash -n "$file"; done
+for file in custom/installer/{install.sh,1pctl,quick_start.sh,upgrade.sh} custom/edge/control.sh; do bash -n "$file"; done
 for file in custom/edge/{serve,security,lib/*}.mjs; do node --check "$file"; done
 python3 custom/check.py
 (cd core && go test -count=1 ./custom/...)

@@ -416,7 +416,8 @@ function main() {
             restart
             ;;
         restore)
-            restore
+            check_root
+            exec bash /usr/local/lib/1panel-custom/upgrade.sh --rollback
             ;;
         uninstall)
             uninstall
