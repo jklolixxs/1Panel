@@ -33,7 +33,7 @@ def archive(path, prefix, files, epoch):
             for name, content in sorted(files.items()):
                 info = tarfile.TarInfo(prefix + "/" + name)
                 info.mtime = epoch
-                info.mode = 0o755 if name.endswith(".sh") or name in ("1panel-core","1panel-agent","1pctl") else 0o644
+                info.mode = 0o755 if name.endswith(".sh") or name in ("1panel-core","1panel-agent","1pctl","personal/1panel-personal") else 0o644
                 if isinstance(content, Path):
                     info.size = content.stat().st_size
                     with content.open("rb") as f:
@@ -76,6 +76,10 @@ def main():
         if elf[:5] != b"\x7fELF\x02" or elf[18:20] != b"\x3e\x00":
             raise ValueError("Expected linux/amd64 binary: "+name)
         files[name]=p
+    files["personal/1panel-personal"]=args.bin/"1panel-personal"
+    for name in ("1panel-personal.service","control.sh"):
+        files["personal/"+name]=Path("custom/services")/name
+    files["LICENSE"]=Path("LICENSE")
     files["README.md"]=Path("README.md")
     files["release.pub"]=Path("custom/release.pub")
     files["source.json"]=(json.dumps(dict(manifest,commit=commit),indent=2)+"\n").encode()

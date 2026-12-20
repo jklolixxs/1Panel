@@ -68,6 +68,7 @@ function usage() {
     echo -e "  ${RED}uninstall${NC}                   ${YELLOW}$TXT_PANEL_SERVICE_UNINSTALL${NC}"
     echo -e "  ${GREEN}user-info${NC}                   ${YELLOW}$TXT_PANEL_SERVICE_USER_INFO${NC}"
     echo -e "  ${GREEN}user-list${NC}                   ${YELLOW}$TXT_PANEL_SERVICE_USER_LIST${NC}"
+    echo "  personal                    enable | reload | disable | id | status | publish | unpublish"
     echo "  edge                        Xray / OpenResty · install-deps | enable | disable | status"
     echo -e "  ${GREEN}listen-ip${NC}                   ${YELLOW}$TXT_PANEL_SERVICE_LISTEN_IP${NC}"
     echo -e "  ${GREEN}version${NC}                     ${YELLOW}$TXT_PANEL_SERVICE_VERSION${NC}"
@@ -210,6 +211,10 @@ function uninstall() {
                 
                 case $service_manager in
                     systemctl)
+                        if [[ -f /etc/systemd/system/1panel-personal.service ]]; then
+                            systemctl disable --now 1panel-personal.service || exit 1
+                            rm -f /etc/systemd/system/1panel-personal.service
+                        fi
                         if [[ -f /etc/systemd/system/1panel-edge.service ]]; then
                             systemctl disable --now 1panel-edge.service || exit 1
                             rm -f /etc/systemd/system/1panel-edge.service
@@ -399,6 +404,10 @@ function update() {
 
 function main() {
     case "${action}" in
+        personal)
+            check_root
+            exec bash /usr/local/lib/1panel-custom/personal/control.sh "${target}" "${extra_args[@]}"
+            ;;
         edge)
             check_root
             exec bash /usr/local/lib/1panel-custom/edge/control.sh "${target}" "${extra_args[@]}"

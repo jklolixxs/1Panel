@@ -1116,6 +1116,9 @@ init_configure() {
     fi
     cp -r ./lang /usr/local/bin || exit 1
     install -d -m 0755 /usr/local/lib/1panel-custom || exit 1
+    install -d -m 0755 /usr/local/lib/1panel-custom/personal || exit 1
+    install -m 0755 ./personal/1panel-personal ./personal/control.sh /usr/local/lib/1panel-custom/personal/ || exit 1
+    install -m 0644 ./personal/1panel-personal.service /usr/local/lib/1panel-custom/personal/ || exit 1
     cp -r ./edge /usr/local/lib/1panel-custom/ || exit 1
     chown -R root:root /usr/local/lib/1panel-custom/edge || exit 1
     chmod -R u=rwX,go=rX /usr/local/lib/1panel-custom/edge || exit 1
