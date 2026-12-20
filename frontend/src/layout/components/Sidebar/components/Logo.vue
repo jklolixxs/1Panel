@@ -1,6 +1,7 @@
 <template>
     <div class="logo" style="cursor: pointer" @click="goHome">
-        <template v-if="isCollapse">
+        <Mark v-if="brand.name || brand.icon" :value="brand" :compact="isCollapse" />
+        <template v-else-if="isCollapse">
             <img
                 v-if="themeConfig.logo && !logoLoadFailed"
                 :src="`/api/v2/images/logo?t=${Date.now()}`"
@@ -27,7 +28,10 @@
 import { useGlobalStore } from '@/composables/useGlobalStore';
 import PrimaryLogo from '@/assets/images/1panel-logo.svg?component';
 import MenuLogo from '@/assets/images/1panel-menu-logo.svg?component';
-import { ref } from 'vue';
+import { onMounted, ref } from 'vue';
+import Mark from '@/views/custom/personal/mark.vue';
+import { applyLook, brand } from '@/views/custom/personal/brand';
+import { getLoginSetting } from '@/api/modules/auth';
 import { routerToNameWithQuery } from '@/utils/router';
 
 defineProps<{ isCollapse: boolean }>();
@@ -35,6 +39,11 @@ defineProps<{ isCollapse: boolean }>();
 const logoLoadFailed = ref(false);
 const logoWithTextLoadFailed = ref(false);
 const { themeConfig } = useGlobalStore();
+
+onMounted(async () => {
+    const { data } = await getLoginSetting();
+    if (data.personalLook) applyLook(data.personalLook);
+});
 
 const goHome = () => {
     routerToNameWithQuery('home', { t: Date.now() });

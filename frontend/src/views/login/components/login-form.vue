@@ -151,13 +151,15 @@
             <div v-else>
                 <div class="flex justify-between items-center mb-6">
                     <div>
-                        <div class="text-2xl font-medium text-gray-900">
+                        <Mark v-if="loginSource !== 'ldap' && (brand.name || brand.icon)" :value="brand" />
+                        <div v-else class="text-2xl font-medium text-gray-900">
                             {{
                                 loginSource === 'ldap'
                                     ? $t('xpack.user.auth.ldap.loginTitle')
                                     : $t('commons.button.login')
                             }}
                         </div>
+                        <p v-if="brand.welcome" class="mt-2 text-sm text-gray-600 break-all">{{ brand.welcome }}</p>
                         <el-link
                             v-if="loginSource === 'ldap'"
                             class="local-login-link"
@@ -358,6 +360,8 @@
 </template>
 
 <script setup lang="ts">
+import Mark from '@/views/custom/personal/mark.vue';
+import { applyLook, brand } from '@/views/custom/personal/brand';
 import { applyPanelCacheSettings } from '@/utils/panel-cache';
 import { ref, reactive, onMounted, onBeforeUnmount, computed, nextTick } from 'vue';
 import type { ElForm } from 'element-plus';
@@ -930,6 +934,7 @@ const getSetting = async () => {
         }
 
         document.title = res.data.panelName;
+        if (res.data.personalLook) applyLook(res.data.personalLook);
         i18n.warnHtmlMessage = false;
         openMenuTabs.value = res.data.menuTabs === 'Enable';
         menuAccordion.value = res.data.menuAccordion === 'Enable';
@@ -1014,7 +1019,7 @@ onMounted(async () => {
     if (!ignoreCaptcha.value) {
         loginVerify();
     }
-    document.title = themeConfig.value.panelName;
+    document.title = brand.name || themeConfig.value.panelName;
     nextTick(() => {
         userNameRef.value?.focus();
     });

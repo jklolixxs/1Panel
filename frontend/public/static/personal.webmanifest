@@ -1,0 +1,14 @@
+{
+    "name": "自用运维面板",
+    "short_name": "自用面板",
+    "id": "/personal/mobile",
+    "start_url": "/personal/mobile",
+    "scope": "/",
+    "display": "standalone",
+    "background_color": "#f5f7fa",
+    "theme_color": "#125eea",
+    "icons": [
+        { "src": "personal-192.png", "type": "image/png", "sizes": "192x192" },
+        { "src": "personal-512.png", "type": "image/png", "sizes": "512x512" }
+    ]
+}

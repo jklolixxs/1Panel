@@ -28,6 +28,7 @@ type CustomRouter struct{ confirm edge.Confirmations }
 
 func (r *CustomRouter) InitRouter(parent *gin.RouterGroup) {
 	g := parent.Group("custom").Use(middleware.SessionAuth(), middleware.PasswordExpired(), customAdmin)
+	personalRoutes(g)
 	g.GET("/edge", r.overview)
 	g.POST("/edge/preview", r.action)
 	g.POST("/edge/apply", r.action)

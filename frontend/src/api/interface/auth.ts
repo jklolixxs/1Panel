@@ -71,6 +71,7 @@ export namespace Login {
     }
 
     export interface LoginSetting {
+        personalLook?: { name: string; color: string; icon: string; welcome: string };
         isDemo: boolean;
         isIntl: boolean;
         language: string;

@@ -14,7 +14,9 @@ DEST = "https://github.com/" + FORK + ".git"
 PANEL = "https://github.com/1Panel-dev/1Panel.git"
 INSTALLER = "https://github.com/1Panel-dev/installer.git"
 PROTECTED = (".github/", "core/custom/", "frontend/src/views/custom/", "custom/",
-             "agent/app/service/custom_edge.go", "core/router/ro_custom.go", "README.md")
+             "agent/app/service/custom_edge.go", "core/router/ro_custom.go", "core/router/ro_personal.go",
+             "core/init/migration/migrations/personal.go", "core/init/migration/helper/personal",
+             "frontend/src/routers/modules/personal.ts", "frontend/public/static/personal", "README.md")
 STATE = Path("custom/upstream.json")
 
 

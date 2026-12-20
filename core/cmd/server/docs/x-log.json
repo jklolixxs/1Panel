@@ -1896,6 +1896,18 @@
 		"formatZH": "重载系统 SSL",
 		"formatEN": "reload system SSL"
 	},
+	"/core/custom/guard": {
+		"bodyKeys": ["action","site"], "paramKeys": [], "beforeFunctions": [],
+		"formatZH": "静态网站 [site] 文件检查 [action]", "formatEN": "Site [site] integrity [action]"
+	},
+	"/core/custom/services": {
+		"bodyKeys": ["op"], "paramKeys": [], "beforeFunctions": [],
+		"formatZH": "自用增强服务 [op]", "formatEN": "Personal services [op]"
+	},
+	"/core/custom/look": {
+		"bodyKeys": [], "paramKeys": [], "beforeFunctions": [],
+		"formatZH": "修改自用界面设置", "formatEN": "Update personal appearance"
+	},
 	"/core/custom/edge/apply": {
 		"bodyKeys": ["action"],
 		"paramKeys": [],
