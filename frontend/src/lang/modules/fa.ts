@@ -459,6 +459,7 @@ const message = {
         },
     },
     menu: {
+        xray: 'Xray',
         home: 'نمای کلی',
         apps: 'فروشگاه برنامه',
         website: 'وب‌سایت | وب‌سایت‌ها',

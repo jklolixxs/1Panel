@@ -463,6 +463,7 @@ const message = {
         },
     },
     menu: {
+        xray: 'Xray',
         home: 'ダッシュボード',
         apps: 'アプリストア',
         website: 'サイト | サイト',

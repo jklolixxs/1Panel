@@ -740,6 +740,9 @@ func (w WebsiteSSLService) GetWebsiteSSL(websiteId uint) (response.WebsiteSSLDTO
 }
 
 func (w WebsiteSSLService) Delete(ids []uint) error {
+	if err := guardEdge(nil, 0, ids); err != nil {
+		return err
+	}
 	var (
 		websiteSSLS []string
 		applySSLS   []string

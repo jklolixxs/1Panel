@@ -464,6 +464,7 @@ const message = {
         },
     },
     menu: {
+        xray: 'Xray',
         home: 'Overview',
         apps: 'App Store',
         website: 'Website | WebSites',

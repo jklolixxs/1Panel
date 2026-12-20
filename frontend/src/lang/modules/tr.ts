@@ -465,6 +465,7 @@ const message = {
         },
     },
     menu: {
+        xray: 'Xray',
         home: 'Kontrol Paneli',
         apps: 'Uygulama Mağazası',
         website: 'Web Sitesi | Web Siteleri',

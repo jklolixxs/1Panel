@@ -465,6 +465,7 @@ const message = {
         },
     },
     menu: {
+        xray: 'Xray',
         home: 'Panel',
         apps: 'Tienda de aplicaciones',
         website: 'Sitio | Sitios',

@@ -462,6 +462,7 @@ const message = {
         },
     },
     menu: {
+        xray: 'Xray',
         home: 'Панель',
         apps: 'Приложения',
         website: 'Сайт | Сайты',

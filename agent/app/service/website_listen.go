@@ -37,6 +37,9 @@ func checkWebsiteListenPorts(website model.Website, ports map[int]struct{}, http
 	if len(website.Domains) == 0 || len(ports) == 0 {
 		return nil
 	}
+	if err := guardEdge(ports, 0, nil); err != nil {
+		return err
+	}
 	names := make(map[string]struct{}, len(website.Domains))
 	for _, domain := range website.Domains {
 		names[strings.ToLower(domain.Domain)] = struct{}{}

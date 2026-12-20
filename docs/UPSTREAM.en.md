@@ -64,7 +64,7 @@ Prepare your Linux server and run the following script:
 bash -c "$(curl -sSL https://resource.1panel.pro/v2/quick_start.sh)"
 ```
 
-After installation, open `http://<your-server-ip>:<port>/<security-path>` in your browser.  
+After installation, open `http://<your-server-ip>:<port>/<security-path>` in your browser.
 Run `1pctl user-info` via SSH if you need to retrieve your access credentials.
 
 ## Screenshot

@@ -470,6 +470,7 @@ const message = {
         },
     },
     menu: {
+        xray: 'Xray',
         home: 'Papan Pemuka',
         apps: 'App Store',
         website: 'Laman | Laman',

@@ -458,6 +458,7 @@ const message = {
         },
     },
     menu: {
+        xray: 'Xray',
         home: 'ພາບລວມ',
         apps: 'ຮ້ານແອັບ',
         website: 'ເວັບໄຊທ໌ | ເວັບໄຊທ໌',

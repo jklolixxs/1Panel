@@ -1114,7 +1114,11 @@ init_configure() {
     if [[ -s ./GeoIP.mmdb ]]; then
         cp ./GeoIP.mmdb "$RUN_BASE_DIR/geo/" || exit 1
     fi
-    cp -r ./lang /usr/local/bin
+    cp -r ./lang /usr/local/bin || exit 1
+    install -d -m 0755 /usr/local/lib/1panel-custom || exit 1
+    cp -r ./edge /usr/local/lib/1panel-custom/ || exit 1
+    chown -R root:root /usr/local/lib/1panel-custom/edge || exit 1
+    chmod -R u=rwX,go=rX /usr/local/lib/1panel-custom/edge || exit 1
 }
 
 install_and_configure() {

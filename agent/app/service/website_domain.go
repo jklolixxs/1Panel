@@ -98,6 +98,9 @@ func (w WebsiteService) DeleteWebsiteDomain(domainId uint) error {
 		return err
 	}
 
+	if err := guardEdge(nil, webSiteDomain.WebsiteID, nil); err != nil {
+		return err
+	}
 	if websiteDomains, _ := websiteDomainRepo.GetBy(websiteDomainRepo.WithWebsiteId(webSiteDomain.WebsiteID)); len(websiteDomains) == 1 {
 		return fmt.Errorf("can not delete last domain")
 	}

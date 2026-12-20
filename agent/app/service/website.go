@@ -917,6 +917,9 @@ func (w WebsiteService) GetWebsite(id uint) (response.WebsiteDTO, error) {
 }
 
 func (w WebsiteService) DeleteWebsite(req request.WebsiteDelete) error {
+	if err := guardEdge(nil, req.ID, nil); err != nil {
+		return err
+	}
 	website, err := websiteRepo.GetFirst(repo.WithByID(req.ID))
 	if err != nil {
 		return err

@@ -1896,6 +1896,13 @@
 		"formatZH": "重载系统 SSL",
 		"formatEN": "reload system SSL"
 	},
+	"/core/custom/edge/apply": {
+		"bodyKeys": ["action"],
+		"paramKeys": [],
+		"beforeFunctions": [],
+		"formatZH": "Xray 联动操作 [action]",
+		"formatEN": "Xray integration [action]"
+	},
 	"/core/settings/ssl/update": {
 		"bodyKeys": [
 			"ssl"

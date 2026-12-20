@@ -444,6 +444,7 @@ const message = {
         },
     },
     menu: {
+        xray: 'Xray 聯動',
         home: '概覽',
         apps: '應用商店',
         website: '網站',

@@ -1,0 +1,49 @@
+[Unit]
+Description=Personal 1Panel isolated website integration
+After=network.target
+ConditionPathExists=/etc/1panel/edge.env
+StartLimitIntervalSec=60
+StartLimitBurst=4
+
+[Service]
+Type=exec
+DynamicUser=yes
+User=panel-edge
+StateDirectory=1panel-edge
+StateDirectoryMode=0700
+RuntimeDirectory=1panel-edge
+RuntimeDirectoryMode=0700
+WorkingDirectory=/var/lib/1panel-edge
+EnvironmentFile=/etc/1panel/edge.env
+ExecStart=/usr/local/lib/1panel-edge-runtime/bin/node /usr/local/lib/1panel-custom/edge/serve.mjs
+UMask=0077
+NoNewPrivileges=yes
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+PrivateDevices=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_NETLINK
+SystemCallArchitectures=native
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+InaccessiblePaths=-/etc/1panel -/opt/1panel -/run/docker.sock -/run/containerd
+TasksMax=112
+MemoryMax=512M
+LimitNOFILE=8192
+LimitCORE=0
+StandardOutput=null
+StandardError=journal
+Restart=on-failure
+RestartSec=4
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target

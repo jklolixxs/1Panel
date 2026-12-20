@@ -463,6 +463,7 @@ const message = {
         },
     },
     menu: {
+        xray: 'Xray',
         home: 'Painel',
         apps: 'Loja de Aplicativos',
         website: 'Site | Sites',
