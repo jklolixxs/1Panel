@@ -6,6 +6,7 @@
 *.dylib
 build/1panel-agent
 build/1panel-core
+/build/1panel-personal
 
 # Mac
 .DS_Store

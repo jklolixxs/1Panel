@@ -104,6 +104,9 @@ const problems = [
 // Log only finite categories, never child output, configuration paths, peers, headers or identities.
 export function eventClass(line) {
   for (const [pattern, kind, label] of problems) if (pattern.test(line)) return { kind, label };
+  if (/\bXray\s+[^\r\n]{1,48}\s+started\b/i.test(line) && !/error|fail|denied/i.test(line)) {
+    return { kind: 'startup', label: 'Xray 已完成进程启动，等待健康检查。' };
+  }
   return { kind: 'runtime', label: '服务产生运行提示，请核对状态和配置。' };
 }
 
@@ -187,7 +190,7 @@ export class EdgeProcesses {
       const line = d.toString('utf8', 0, 2048);
       if (!/warn|error|fail|emerg|alert|crit|denied|not found/i.test(line)) return;
       const { kind: code, label } = eventClass(line);
-      this.emit(kind, code, label, false);
+      this.emit(kind, code, label, code === 'startup');
     };
     child.stderr.on('data', report);
     child.stdout.on('data', report);

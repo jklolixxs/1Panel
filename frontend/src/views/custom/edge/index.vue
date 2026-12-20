@@ -145,7 +145,9 @@
                             <el-table-column label="来源" prop="source" width="106" />
                             <el-table-column label="事件" min-width="240">
                                 <template #default="{ row }">
-                                    <span :class="{ failed: !row.ok }">{{ row.label }}</span>
+                                    <span :class="{ failed: !row.ok && row.kind !== 'runtime', advisory: row.kind === 'runtime' }">
+                                        {{ row.label }}
+                                    </span>
                                 </template>
                             </el-table-column>
                         </el-table>
@@ -447,6 +449,9 @@ dd {
     margin: 0;
     max-width: 680px;
     line-height: 1.5;
+}
+.advisory {
+    color: var(--el-color-warning);
 }
 .failed {
     color: var(--el-color-danger);

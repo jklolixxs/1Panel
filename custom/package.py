@@ -9,6 +9,8 @@ import os
 import re
 import subprocess
 import tarfile
+
+from notices import generate
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -80,8 +82,13 @@ def main():
     for name in ("1panel-personal.service","control.sh"):
         files["personal/"+name]=Path("custom/services")/name
     files["LICENSE"]=Path("LICENSE")
-    files["INSTALLER-LICENSE"]=Path("custom/installer/LICENSE")
     files["README.md"]=Path("README.md")
+    for name in ("docs/PERSONAL.md","docs/UPSTREAM.en.md","custom/edge/NOTICE.md","custom/installer/LICENSE",
+                 "custom/installer/quick_start.sh","custom/release.pub","custom/upstream.json",".github/workflows/personal-upstream.yml"):
+        files[name]=Path(name)
+    for name in run("git","ls-files","docs/personal").splitlines():
+        files[name]=Path(name)
+    files["THIRD-PARTY-NOTICES.txt"]=generate(args.bin,commit)
     files["kvm.sha256"]=Path("custom/kvm.sha256")
     files["release.pub"]=Path("custom/release.pub")
     files["source.json"]=(json.dumps(dict(manifest,commit=commit),indent=2)+"\n").encode()
