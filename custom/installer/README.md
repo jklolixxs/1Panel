@@ -1,9 +1,3 @@
-# 1Panel Installation Package
+# 个人分支安装器
 
-[1Panel](https://github.com/1Panel-dev/1Panel) is a modern, open-source Linux server management panel.
-
-This project contains the 1Panel installation package, including the installation script and default configuration files.
-
-## Issue Reporting
-
-If you encounter any problems during use or have additional feedback, please submit a GitHub Issue to the [main 1Panel repository](https://github.com/1Panel-dev/1Panel/issues).
+基于 [1Panel v2 安装器](https://github.com/1Panel-dev/installer/tree/c84e02468287f620afac81690f59071a282fa919) 修改。2026-12-20 起使用自签 HTTPS 首启、独立升级来源和本地证书恢复。安装时只能配合同一版本的自用构建。见[主项目](../../README.md)。

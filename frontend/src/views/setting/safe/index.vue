@@ -104,13 +104,7 @@
                             </el-form-item>
 
                             <el-form-item :label="$t('setting.panelSSL')" prop="ssl">
-                                <el-switch
-                                    @change="handleSSL"
-                                    v-model="form.sslItem"
-                                    active-value="Enable"
-                                    inactive-value="Disable"
-                                />
-                                <span class="input-help">{{ $t('setting.https') }}</span>
+                                <el-tag type="success" class="mr-2">HTTPS · Strict</el-tag>
                                 <div v-if="form.ssl !== 'Disable' && sslInfo">
                                     <el-tag>{{ $t('setting.domainOrIP') }} {{ sslInfo.domain }}</el-tag>
                                     <el-tag style="margin-left: 5px">
@@ -169,7 +163,7 @@
 
 <script lang="ts" setup>
 import { ref, reactive, onMounted } from 'vue';
-import { ElForm, ElMessageBox } from 'element-plus';
+import { ElForm } from 'element-plus';
 import PortSetting from '@/views/setting/safe/port/index.vue';
 import BindSetting from '@/views/setting/safe/bind/index.vue';
 import ResponseSetting from '@/views/setting/safe/response/index.vue';
@@ -178,13 +172,13 @@ import ExpirationSetting from '@/views/setting/safe/expiration/index.vue';
 import EntranceSetting from '@/views/setting/safe/entrance/index.vue';
 import DomainSetting from '@/views/setting/safe/domain/index.vue';
 import AllowIPsSetting from '@/views/setting/safe/allowips/index.vue';
-import { updateSetting, getSettingInfo, getSystemAvailable, updateSSL, loadSSLInfo } from '@/api/modules/setting';
+import { updateSetting, getSettingInfo, getSystemAvailable, loadSSLInfo } from '@/api/modules/setting';
 import i18n from '@/lang';
 import { MsgSuccess } from '@/utils/message';
 import { Setting } from '@/api/interface/setting';
 import { useGlobalStore } from '@/composables/useGlobalStore';
 
-const { entrance, isLogin, isMobile } = useGlobalStore();
+const { isMobile } = useGlobalStore();
 
 const loading = ref(false);
 const entranceRef = ref();
@@ -194,7 +188,6 @@ const expirationRef = ref();
 const responseRef = ref();
 
 const sslRef = ref();
-const lastSSL = ref('Disable');
 const sslInfo = ref<Setting.SSLInfo>();
 const domainRef = ref();
 const allowIPsRef = ref();
@@ -204,7 +197,6 @@ const form = reactive({
     ipv6: 'Disable',
     bindAddress: '',
     ssl: 'Disable',
-    sslItem: 'Disable',
     sslType: 'self',
     securityEntrance: '',
     expirationDays: 0,
@@ -224,8 +216,6 @@ const search = async () => {
     form.ipv6 = res.data.ipv6;
     form.bindAddress = res.data.bindAddress;
     form.ssl = res.data.ssl;
-    form.sslItem = res.data.ssl === 'Disable' ? 'Disable' : 'Enable';
-    lastSSL.value = form.ssl;
     form.sslType = res.data.sslType;
     if (form.ssl !== 'Disable') {
         loadInfo();
@@ -285,43 +275,9 @@ const onChangeAllowIPs = () => {
 const onChangeExpirationDays = async () => {
     expirationRef.value.acceptParams({ expirationDays: form.expirationDays });
 };
-const handleSSL = async () => {
-    if (form.sslItem !== 'Disable') {
-        let params = {
-            ssl: form.ssl,
-            sslType: form.sslType,
-            sslInfo: sslInfo.value,
-        };
-        sslRef.value!.acceptParams(params);
-        return;
-    }
-    ElMessageBox.confirm(i18n.global.t('setting.sslDisableHelper'), i18n.global.t('setting.sslDisable'), {
-        confirmButtonText: i18n.global.t('commons.button.confirm'),
-        cancelButtonText: i18n.global.t('commons.button.cancel'),
-        type: 'info',
-    })
-        .then(async () => {
-            await updateSSL({ ssl: 'Disable', domain: '', sslType: form.sslType, key: '', cert: '', sslID: 0 });
-            MsgSuccess(i18n.global.t('commons.msg.operationSuccess'));
-            lastSSL.value = 'Disable';
-            let href = window.location.href;
-            isLogin.value = false;
-            let address = href.split('://')[1];
-            if (entrance.value) {
-                address = address.replaceAll('settings/safe', entrance.value);
-            } else {
-                address = address.replaceAll('settings/safe', 'login');
-            }
-            setTimeout(() => {
-                window.location.href = `http://${address}`;
-            }, 1000);
-        })
-        .catch(() => {
-            form.ssl = lastSSL.value;
-            form.sslItem = lastSSL.value === 'Disable' ? 'Disable' : 'Enable';
-        });
+const handleSSL = () => {
+    sslRef.value!.acceptParams({ ssl: 'Enable', sslType: form.sslType, sslInfo: sslInfo.value });
 };
-
 const loadInfo = async () => {
     await loadSSLInfo().then(async (res) => {
         sslInfo.value = res.data;

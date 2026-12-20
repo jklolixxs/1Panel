@@ -72,6 +72,7 @@ Environment variables:
   PANEL_LANG                     Set language: en, zh, fa, pt-BR, ru.
   PANEL_INSTALL_DIR              Set installation directory.
   PANEL_PORT                     Set panel port.
+  PANEL_PUBLIC_IP                IPv4 or IPv6 for the certificate, or "local" to skip public IP discovery.
   PANEL_ENTRANCE                 Set panel secure entrance.
   PANEL_USERNAME                 Set panel username.
   PANEL_PASSWORD                 Set panel password.
@@ -286,6 +287,7 @@ fi
 clear
 
 LOG_FILE=${CURRENT_DIR}/install.log
+touch "$LOG_FILE" && chmod 0600 "$LOG_FILE" || exit 1
 PASSWORD_MASK="**********"
 
 function log() {
@@ -293,16 +295,16 @@ function log() {
     message="[1Panel ${timestamp} install Log]: $1 "
     case "$1" in
         *"$TXT_RUN_AS_ROOT"*)
-            echo -e "${RED}${message}${NC}" 2>&1 | tee -a ${LOG_FILE}
+            echo -e "${RED}${message}${NC}" 2>&1 | tee -a "$LOG_FILE"
             ;;
         *"$TXT_SUCCESS_MESSAGE"* )
-            echo -e "${GREEN}${message}${NC}" 2>&1 | tee -a ${LOG_FILE}
+            echo -e "${GREEN}${message}${NC}" 2>&1 | tee -a "$LOG_FILE"
             ;;
         *"$TXT_IGNORE_MESSAGE"*|*"$TXT_SKIP_MESSAGE"* )
-            echo -e "${YELLOW}${message}${NC}" 2>&1 | tee -a ${LOG_FILE}
+            echo -e "${YELLOW}${message}${NC}" 2>&1 | tee -a "$LOG_FILE"
             ;;
         * )
-            echo -e "${BLUE}${message}${NC}" 2>&1 | tee -a ${LOG_FILE}
+            echo -e "${BLUE}${message}${NC}" 2>&1 | tee -a "$LOG_FILE"
             ;;
     esac
 }
@@ -364,7 +366,7 @@ function escape_sed_replacement() {
 }
 
 function validate_panel_dir() {
-    [[ "$1" == /* && "$1" != *$'\n'* ]]
+    [[ "$1" =~ ^/[[:alnum:]_./-]+$ && "$1" != *..* ]]
 }
 
 function validate_panel_port() {
@@ -619,9 +621,9 @@ function Install_Docker_Offline() {
     mkdir -p /etc/docker/
     cp "${docker_dir}"/conf/daemon.json /etc/docker/daemon.json
 
-    systemctl enable docker 2>&1 | tee -a ${LOG_FILE}
-    systemctl daemon-reload 2>&1 | tee -a ${LOG_FILE}
-    systemctl start docker 2>&1 | tee -a ${LOG_FILE}
+    systemctl enable docker 2>&1 | tee -a "$LOG_FILE"
+    systemctl daemon-reload 2>&1 | tee -a "$LOG_FILE"
+    systemctl start docker 2>&1 | tee -a "$LOG_FILE"
 
     docker version >/dev/null 2>&1
     if [[ $? -ne 0 ]]; then
@@ -800,7 +802,7 @@ function Install_Docker(){
                                     exit 1
                                 else
                                     log "$TXT_DOCKER_INSTALL_SUCCESS"
-                                    systemctl enable docker 2>&1 | tee -a ${LOG_FILE}
+                                    systemctl enable docker 2>&1 | tee -a "$LOG_FILE"
                                     configure_accelerator
                                 fi
                             else
@@ -811,13 +813,13 @@ function Install_Docker(){
                             log "$TXT_REGIONS_OTHER_THAN_CHINA"
                             export DOWNLOAD_URL="https://download.docker.com"
                             curl -fsSL "https://get.docker.com" -o get-docker.sh
-                            sh get-docker.sh 2>&1 | tee -a ${LOG_FILE}
+                            sh get-docker.sh 2>&1 | tee -a "$LOG_FILE"
 
                             log "$TXT_DOCKER_START_NOTICE"
                             if command -v systemctl &>/dev/null; then
-                                systemctl enable docker; systemctl daemon-reload; systemctl start docker 2>&1 | tee -a ${LOG_FILE}
+                                systemctl enable docker; systemctl daemon-reload; systemctl start docker 2>&1 | tee -a "$LOG_FILE"
                             else
-                                service dockerd start 2>&1 | tee -a ${LOG_FILE}
+                                service dockerd start 2>&1 | tee -a "$LOG_FILE"
                                 sleep 1
                             fi
 
@@ -1068,7 +1070,7 @@ function Set_Password(){
 }
 
 init_configure() {
-    cp ./1panel-core /usr/local/bin && chmod +x /usr/local/bin/1panel-core
+    install -m 0755 ./1panel-core /usr/local/bin/1panel-core || exit 1
     if [[ -e /usr/bin/1panel ]]; then
         rm -f /usr/bin/1panel
     fi
@@ -1077,12 +1079,12 @@ init_configure() {
         ln -s /usr/local/bin/1panel-core /usr/bin/1panel-core >/dev/null 2>&1
     fi
 
-    cp ./1panel-agent /usr/local/bin && chmod +x /usr/local/bin/1panel-agent
+    install -m 0755 ./1panel-agent /usr/local/bin/1panel-agent || exit 1
     if [[ ! -f /usr/bin/1panel-agent ]]; then
         ln -s /usr/local/bin/1panel-agent /usr/bin/1panel-agent >/dev/null 2>&1
     fi
 
-    cp ./1pctl /usr/local/bin && chmod +x /usr/local/bin/1pctl
+    install -m 0700 ./1pctl /usr/local/bin/1pctl || exit 1
     ESCAPED_PANEL_BASE_DIR=$(escape_sed_replacement "$PANEL_BASE_DIR")
     ESCAPED_PANEL_PORT=$(escape_sed_replacement "$PANEL_PORT")
     ESCAPED_PANEL_USERNAME=$(escape_sed_replacement "$PANEL_USERNAME")
@@ -1108,12 +1110,10 @@ init_configure() {
         ln -s /usr/local/bin/1pctl /usr/bin/1pctl >/dev/null 2>&1
     fi
 
-    if [ -d "$RUN_BASE_DIR/geo" ]; then
-        rm -rf "$RUN_BASE_DIR/geo"
+    mkdir -p "$RUN_BASE_DIR/geo"
+    if [[ -s ./GeoIP.mmdb ]]; then
+        cp ./GeoIP.mmdb "$RUN_BASE_DIR/geo/" || exit 1
     fi
-    mkdir $RUN_BASE_DIR/geo
-    cp -r ./GeoIP.mmdb $RUN_BASE_DIR/geo/
-
     cp -r ./lang /usr/local/bin
 }
 
@@ -1122,10 +1122,10 @@ install_and_configure() {
         init_configure
         cp ./initscript/1panel-core.service /etc/systemd/system
         cp ./initscript/1panel-agent.service /etc/systemd/system
-        systemctl enable 1panel-agent.service; systemctl enable 1panel-core.service; systemctl daemon-reload 2>&1 | tee -a ${LOG_FILE}
+        systemctl enable 1panel-agent.service; systemctl enable 1panel-core.service; systemctl daemon-reload 2>&1 | tee -a "$LOG_FILE"
         log "$TXT_START_PANEL_SERVICE"
-        systemctl start 1panel-core | tee -a ${LOG_FILE}
-        systemctl start 1panel-agent | tee -a ${LOG_FILE}
+        systemctl start 1panel-core | tee -a "$LOG_FILE"
+        systemctl start 1panel-agent | tee -a "$LOG_FILE"
     else
      	mkdir -p /usr/local/bin
 	    init_configure
@@ -1134,25 +1134,25 @@ install_and_configure() {
             cp ./initscript/1panel-agent.procd /etc/init.d/1panel-agent
             chmod +x /etc/init.d/1panel-core
             chmod +x /etc/init.d/1panel-agent
-            /etc/init.d/1panel-core enable | tee -a ${LOG_FILE}
-            /etc/init.d/1panel-agent enable | tee -a ${LOG_FILE}
+            /etc/init.d/1panel-core enable | tee -a "$LOG_FILE"
+            /etc/init.d/1panel-agent enable | tee -a "$LOG_FILE"
         elif [ -f /sbin/openrc-run ]; then
             cp ./initscript/1panel-core.openrc /etc/init.d/1panel-core
             cp ./initscript/1panel-agent.openrc /etc/init.d/1panel-agent
             chmod +x /etc/init.d/1panel-core
             chmod +x /etc/init.d/1panel-agent
-            rc-update add 1panel-core default 2>&1 | tee -a ${LOG_FILE}
-            rc-update add 1panel-agent default 2>&1 | tee -a ${LOG_FILE}
+            rc-update add 1panel-core default 2>&1 | tee -a "$LOG_FILE"
+            rc-update add 1panel-agent default 2>&1 | tee -a "$LOG_FILE"
         else
             cp ./initscript/1panel-core.init /etc/init.d/1panel-core
             cp ./initscript/1panel-agent.init /etc/init.d/1panel-agent
             chmod +x /etc/init.d/1panel-core
             chmod +x /etc/init.d/1panel-agent
-            /etc/init.d/1panel-core enable | tee -a ${LOG_FILE}
-            /etc/init.d/1panel-agent enable | tee -a ${LOG_FILE}
+            /etc/init.d/1panel-core enable | tee -a "$LOG_FILE"
+            /etc/init.d/1panel-agent enable | tee -a "$LOG_FILE"
         fi
-        /etc/init.d/1panel-core start | tee -a ${LOG_FILE}
-        /etc/init.d/1panel-agent start | tee -a ${LOG_FILE}
+        /etc/init.d/1panel-core start | tee -a "$LOG_FILE"
+        /etc/init.d/1panel-agent start | tee -a "$LOG_FILE"
     fi
 }
 
@@ -1161,8 +1161,9 @@ function Init_Panel(){
     MAX_ATTEMPTS=5
     RUN_BASE_DIR=$PANEL_BASE_DIR/1panel
     mkdir -p "$RUN_BASE_DIR"
+    mkdir -p -m 0700 "$RUN_BASE_DIR/secret" || exit 1
     if [[ "$USE_EXISTING" == false ]]; then
-        rm -rf $RUN_BASE_DIR/* 2>/dev/null
+        (umask 077; printf '%s\n' "$LOCAL_IP" "$PUBLIC_IP" > "$RUN_BASE_DIR/secret/panel-ips") || exit 1
     fi
 
     cd "${CURRENT_DIR}" || exit
@@ -1208,82 +1209,69 @@ function Init_Panel(){
 }
 
 function Get_Ip(){
-    active_interface=$(ip route get 8.8.8.8 | awk 'NR==1 {print $5}')
-    PUBLIC_IP=$(curl -s https://api64.ipify.org)
-    if [[ -z $active_interface ]]; then
-        LOCAL_IP="127.0.0.1"
-    elif [[ $active_interface =~ pppoe ]]; then
-        PUBLIC_IP=$(ip -4 addr show dev "$active_interface" |  grep -oE 'inet[[:space:]]+([0-9]{1,3}\.){3}[0-9]{1,3}' | awk '{print $2}')
-        LOCAL_IP=$(ip -4 addr show | grep -E 'br-lan.*' | grep -oE 'inet[[:space:]]+([0-9]{1,3}\.){3}[0-9]{1,3}' | awk '{print $2}')
-    else
-        if which opkg &>/dev/null;then
-            LOCAL_IP=$(ip -4 addr show | grep -E 'br-lan.*' | grep -oE 'inet[[:space:]]+([0-9]{1,3}\.){3}[0-9]{1,3}' | awk '{print $2}' | awk -F '/' '{print $1}')
-        else
-            LOCAL_IP=`ip -4 addr show dev "$active_interface" |  grep -oE 'inet[[:space:]]+([0-9]{1,3}\.){3}[0-9]{1,3}' | awk '{print $2}'`
-        fi
+    LOCAL_IP=$(ip -o -4 route get 192.0.2.1 2>/dev/null | awk '{for(i=1;i<NF;i++) if($i=="src") {print $(i+1); exit}}')
+    if [[ -z $LOCAL_IP ]]; then
+        LOCAL_IP=$(ip -o -4 addr show scope global 2>/dev/null | awk 'NR==1 {split($4,a,"/");print a[1]}')
     fi
-
-    if [[ -z "$PUBLIC_IP" ]]; then
-        PUBLIC_IP="N/A"
-    fi
-    if echo "$PUBLIC_IP" | grep -q ":"; then
-        PUBLIC_IP=[${PUBLIC_IP}]
-        1pctl listen-ip ipv6
+    LOCAL_IP=${LOCAL_IP:-127.0.0.1}
+    PUBLIC_IP=${PANEL_PUBLIC_IP:-}
+    if [[ -z $PUBLIC_IP ]]; then
+        PUBLIC_IP=$(curl -fsS --max-time 5 https://api64.ipify.org 2>/dev/null || true)
+        [[ $PUBLIC_IP =~ ^[0-9a-fA-F.:]{2,45}$ ]] || PUBLIC_IP=""
+    elif [[ $PUBLIC_IP == local ]]; then
+        PUBLIC_IP=""
+    elif ! [[ $PUBLIC_IP =~ ^[0-9a-fA-F.:]{2,45}$ ]]; then
+        echo "PANEL_PUBLIC_IP must be an IP address or local" >&2
+        exit 1
     fi
 }
 
 function Check_Ready() {
-    i=0
-
-    while [ $i -lt 30 ]; do
-        if command -v ss >/dev/null 2>&1; then
-            ss -tlun | grep -q ":$PANEL_PORT " && break
-        elif command -v netstat >/dev/null 2>&1; then
-            netstat -tlun | grep -q ":$PANEL_PORT " && break
-        else
-            break
+    local cert="$RUN_BASE_DIR/secret/server.crt"
+    for ((i=0; i<60; i++)); do
+        if [[ -s "$cert" && -S /etc/1panel/agent.sock ]] &&
+            curl -sS --max-time 3 --noproxy '*' --cacert "$cert" "https://127.0.0.1:$PANEL_PORT/" -o /dev/null 2>/dev/null; then
+            if [[ "$USE_EXISTING" == false ]]; then
+                sed -i -e "s#^ORIGINAL_PASSWORD=.*#ORIGINAL_PASSWORD=${PASSWORD_MASK}#g" /usr/local/bin/1pctl
+            fi
+            if [[ "$PUBLIC_IP" == *:* ]]; then
+                1pctl listen-ip ipv6 || exit 1
+                PUBLIC_IP="[$PUBLIC_IP]"
+            fi
+            return 0
         fi
-
         sleep 2
-        i=$((i + 1))
     done
-
-    if [ ! -e /etc/1panel/agent.sock ]; then
-        /usr/local/bin/1pctl restart >/dev/null 2>&1
-    fi
-
-    if [[ "$USE_EXISTING" == false ]]; then
-        sed -i -e "s#ORIGINAL_PASSWORD=.*#ORIGINAL_PASSWORD=${PASSWORD_MASK}#g" /usr/local/bin/1pctl
-    fi
+    echo "HTTPS or Agent is not ready. Check 1panel-core and 1panel-agent. No HTTP fallback." >&2
+    exit 1
 }
 
 function Show_Result(){
-    log ""
-    log "$TXT_THANK_YOU_WAITING"
-    log ""
-    log "$TXT_BROWSER_ACCESS_PANEL"
-    log "$TXT_EXTERNAL_ADDRESS http://$PUBLIC_IP:$PANEL_PORT/$PANEL_ENTRANCE"
-    log "$TXT_INTERNAL_ADDRESS http://$LOCAL_IP:$PANEL_PORT/$PANEL_ENTRANCE"
-    log "$TXT_PANEL_USER $PANEL_USERNAME"
-    log "$TXT_PANEL_PASSWORD $PANEL_PASSWORD"
-    log ""
-    log "$TXT_PROJECT_OFFICIAL_WEBSITE"
-    log "$TXT_PROJECT_DOCUMENTATION"
-    log "$TXT_PROJECT_REPOSITORY"
-    log "$TXT_COMMUNITY"
-    log ""
+    printf '\n%s\n' "$TXT_BROWSER_ACCESS_PANEL"
+    if [[ -n "$PUBLIC_IP" ]]; then
+        printf '%s https://%s:%s/%s\n' "$TXT_EXTERNAL_ADDRESS" "$PUBLIC_IP" "$PANEL_PORT" "$PANEL_ENTRANCE"
+    fi
+    printf '%s https://%s:%s/%s\n' "$TXT_INTERNAL_ADDRESS" "$LOCAL_IP" "$PANEL_PORT" "$PANEL_ENTRANCE"
+    printf '%s %s\n%s %s\n' "$TXT_PANEL_USER" "$PANEL_USERNAME" "$TXT_PANEL_PASSWORD" "$PANEL_PASSWORD"
+    openssl x509 -in "$RUN_BASE_DIR/secret/server.crt" -noout -fingerprint -sha256
+    echo "HTTPS only · jklolixxs/1Panel · independent GPL fork"
+    echo "https://github.com/jklolixxs/1Panel"
     log "$TXT_OPEN_PORT_SECURITY_GROUP $PANEL_PORT"
-    log ""
     log "$TXT_REMEMBER_YOUR_PASSWORD"
-    log ""
-    log "================================================================"
-    sed -i -e "s/${TXT_PANEL_PASSWORD}.*/${TXT_PANEL_PASSWORD} ${PASSWORD_MASK}/g" "${LOG_FILE}"
 }
 
 function main(){
     Check_Root
     Prepare_System
+    for cmd in openssl curl ip; do
+        command -v "$cmd" >/dev/null || { echo "Missing dependency: $cmd" >&2; exit 1; }
+    done
+    Get_Ip
     Set_Dir
+    if [[ -n "$(ls -A "$PANEL_BASE_DIR/1panel" 2>/dev/null)" || -L "$PANEL_BASE_DIR/1panel" ]]; then
+        echo "Existing 1panel data detected. Back up and use the dedicated upgrade path." >&2
+        exit 1
+    fi
     Install_Docker
     Set_Port
     Set_Firewall
@@ -1292,7 +1280,6 @@ function main(){
     Set_Password
     Init_Panel
     Install_AppStore
-    Get_Ip
     Check_Ready
     Show_Result
 }

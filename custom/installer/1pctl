@@ -7,7 +7,7 @@ extra_args=("${@:3}")
 
 BASE_DIR=directory
 ORIGINAL_PORT=port
-ORIGINAL_VERSION=version
+ORIGINAL_VERSION=v2.6.1-custom.1
 ORIGINAL_ENTRANCE=entrance
 ORIGINAL_USERNAME=username
 ORIGINAL_PASSWORD=password
@@ -352,7 +352,7 @@ function reset() {
             1panel -l $LANGUAGE reset entrance
             ;;
         https)
-            1panel -l $LANGUAGE reset https
+            1panel -l "$LANGUAGE" reset https "${extra_args[@]}" || exit 1
             target=all
             restart
             ;;

@@ -229,6 +229,9 @@ func sortShowMenus(menus []dto.ShowMenu) {
 }
 
 func (u *SettingService) Update(c *gin.Context, key, value string) error {
+	if strings.EqualFold(key, "SSL") || strings.EqualFold(key, "SSLType") || strings.EqualFold(key, "SSLID") {
+		return buserr.New("ErrInvalidParams")
+	}
 	if auth.IsAPICredentialSetting(key) {
 		return buserr.New("ErrInvalidParams")
 	}
@@ -449,22 +452,8 @@ func (u *SettingService) UpdatePort(port uint) error {
 
 func (u *SettingService) UpdateSSL(c *gin.Context, req dto.SSLUpdate) error {
 	secretDir := path.Join(global.CONF.Base.InstallDir, "1panel/secret")
-	if req.SSL == constant.StatusDisable {
-		c.SetCookie(constant.SessionName, "", -1, "/", "", false, true)
-		c.SetCookie(constant.CSRFTokenName, "", -1, "/", "", false, false)
-		if err := settingRepo.Update("SSL", constant.StatusDisable); err != nil {
-			return err
-		}
-		if err := settingRepo.Update("SSLType", "self"); err != nil {
-			return err
-		}
-		_ = os.Remove(path.Join(secretDir, "server.crt"))
-		_ = os.Remove(path.Join(secretDir, "server.key"))
-		go func() {
-			time.Sleep(1 * time.Second)
-			controller.RestartPanel(true, false, false)
-		}()
-		return nil
+	if req.SSL != constant.StatusEnable {
+		return buserr.New("ErrInvalidParams")
 	}
 	if _, err := os.Stat(secretDir); err != nil && os.IsNotExist(err) {
 		if err = os.MkdirAll(secretDir, os.ModePerm); err != nil {
@@ -553,17 +542,6 @@ func (u *SettingService) UpdateSSL(c *gin.Context, req dto.SSLUpdate) error {
 	if err := os.Rename(path.Join(secretDir, "server.key.tmp"), path.Join(secretDir, "server.key")); err != nil {
 		return err
 	}
-	status := global.CONF.Conn.SSL
-	if req.SSL != status {
-		go func() {
-			time.Sleep(1 * time.Second)
-			controller.RestartPanel(true, false, false)
-		}()
-	}
-	if err := settingRepo.Update("SSL", req.SSL); err != nil {
-		return err
-	}
-	global.CONF.Conn.SSL = req.SSL
 	return u.UpdateSystemSSL()
 }
 
@@ -755,9 +733,11 @@ func checkCertValid() error {
 	}
 	certBlock, _ := pem.Decode(certificate)
 	if certBlock == nil {
-		return err
+		return buserr.New("ErrInvalidParams")
 	}
-	if _, err := x509.ParseCertificate(certBlock.Bytes); err != nil {
+	if leaf, err := x509.ParseCertificate(certBlock.Bytes); err == nil && (time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter)) {
+		return buserr.New("ErrInvalidParams")
+	} else if err != nil {
 		return err
 	}
 

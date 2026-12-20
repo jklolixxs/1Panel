@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/1Panel-dev/1Panel/core/constant"
+	"github.com/1Panel-dev/1Panel/core/custom/paneltls"
 	"github.com/1Panel-dev/1Panel/core/i18n"
 	"github.com/1Panel-dev/1Panel/core/utils/passkey"
 	"github.com/spf13/cobra"
@@ -89,9 +90,20 @@ var resetSSLCmd = &cobra.Command{
 			return err
 		}
 
-		if err := setSettingByKey(db, "SSL", constant.StatusDisable); err != nil {
+		base, err := loadBaseDir()
+		if err != nil {
 			return err
 		}
+		cert, err := paneltls.Reset(paneltls.Directory(base), args)
+		if err != nil {
+			return err
+		}
+		for key, value := range map[string]string{"SSL": constant.StatusEnable, "SSLID": "0", "SSLType": "self"} {
+			if err := setSettingByKey(db, key, value); err != nil {
+				return err
+			}
+		}
+		fmt.Println("New panel HTTPS certificate SHA-256:", paneltls.Fingerprint(cert))
 		return nil
 	},
 }
@@ -174,7 +186,7 @@ func loadResetHelper() {
 	fmt.Println("\nUsage:\n  1panel reset [command]\n\nAvailable Commands:")
 	fmt.Println("\n  domain      " + i18n.GetMsgByKeyForCmd("ResetDomain"))
 	fmt.Println("  entrance    " + i18n.GetMsgByKeyForCmd("ResetEntrance"))
-	fmt.Println("  https       " + i18n.GetMsgByKeyForCmd("ResetHttps"))
+	fmt.Println("  https [IP ...]    Reissue the self-signed panel certificate (HTTPS stays enabled)")
 	fmt.Println("  ips         " + i18n.GetMsgByKeyForCmd("ResetIPs"))
 	fmt.Println("  mfa         " + i18n.GetMsgByKeyForCmd("ResetMFA"))
 	fmt.Println("  passkey     " + i18n.GetMsgByKeyForCmd("ResetPasskey"))
