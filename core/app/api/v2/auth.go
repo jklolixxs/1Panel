@@ -11,7 +11,6 @@ import (
 	"github.com/1Panel-dev/1Panel/core/app/service"
 	"github.com/1Panel-dev/1Panel/core/buserr"
 	"github.com/1Panel-dev/1Panel/core/constant"
-	"github.com/1Panel-dev/1Panel/core/custom/ops"
 	"github.com/1Panel-dev/1Panel/core/global"
 	initauth "github.com/1Panel-dev/1Panel/core/init/auth"
 	"github.com/1Panel-dev/1Panel/core/utils/captcha"
@@ -237,7 +236,6 @@ func (b *BaseApi) GetLoginSetting(c *gin.Context) {
 	ip := common.GetRealClientIP(c)
 	needCaptcha := global.IPTracker.NeedCaptcha(ip)
 	res := &dto.LoginSetting{
-		PersonalLook:       ops.LoadLook(global.CONF.Base.InstallDir),
 		IsDemo:             global.CONF.Base.IsDemo,
 		IsIntl:             global.CONF.Base.Edition == "intl",
 		IsOffline:          global.CONF.Base.IsOffline,

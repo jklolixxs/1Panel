@@ -165,14 +165,7 @@ func setStaticResource(rootRouter *gin.RouterGroup) {
 			c.AbortWithStatus(http.StatusNotModified)
 			return
 		}
-		switch filename {
-		case "/personal.webmanifest":
-			c.Writer.Header().Set("Content-Type", "application/manifest+json")
-		case "/personal-192.png", "/personal-512.png":
-			c.Writer.Header().Set("Content-Type", "image/png")
-		default:
-			c.Writer.Header().Set("Content-Type", "application/json; charset=utf-8")
-		}
+		c.Writer.Header().Set("Content-Type", "application/json; charset=utf-8")
 		c.Writer.Write(data)
 	})
 }

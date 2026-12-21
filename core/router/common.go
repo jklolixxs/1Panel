@@ -6,7 +6,7 @@ func commonGroups() []CommonRouter {
 		&BackupRouter{},
 		&LogRouter{},
 		&SettingRouter{},
-		&CustomRouter{},
+		&XrayRouter{},
 		&CommandRouter{},
 		&GroupRouter{},
 		&ScriptRouter{},

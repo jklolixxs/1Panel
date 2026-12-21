@@ -109,11 +109,11 @@ func LoadMenus() string {
 			Children: []dto.ShowMenu{
 				{ID: "31", Disabled: false, Title: "menu.website", IsShow: true, Label: "Website", Path: "/websites", Sort: 100},
 				{ID: "32", Disabled: false, Title: "menu.ssl", IsShow: true, Label: "SSL", Path: "/websites/ssl", Sort: 200},
-				{ID: "9101", Disabled: false, Title: "menu.xray", IsShow: true, Label: "PersonalXray", Path: "/websites/xray", Sort: 210},
 				{ID: "35", Disabled: false, Title: "menu.dnsRecord", IsShow: true, Label: "SSL-DNS-RECORD", Path: "/websites/dns-record", Sort: 220},
 				{ID: "34", Disabled: false, Title: "menu.template", IsShow: true, Label: "WebsiteTemplate", Path: "/websites/templates", Sort: 250},
 				{ID: "33", Disabled: false, Title: "menu.runtime", IsShow: true, Label: "PHP", Path: "/websites/runtimes/php", Sort: 300},
 			}},
+		XrayMenu(),
 		{ID: "5", Disabled: false, Title: "menu.database", IsShow: true, Label: "Database-Menu", Path: "/databases", Sort: 500},
 		{ID: "6", Disabled: false, Title: "menu.container", IsShow: true, Label: "Container-Menu", Path: "/containers", Sort: 600},
 		{ID: "123", Disabled: false, Title: "xpack.vm.vm", IsShow: true, Label: "VirtualMachine", Path: "/vm", Sort: 650},
@@ -130,7 +130,6 @@ func LoadMenus() string {
 		{ID: "8", Disabled: false, Title: "menu.terminal", IsShow: true, Label: "Terminal-Menu", Path: "/hosts/terminal", Sort: 800},
 		{ID: "10", Disabled: false, Title: "menu.cronjob", IsShow: true, Label: "Cronjob-Menu", Path: "/cronjobs", Sort: 900},
 		{ID: "9", Disabled: false, Title: "menu.toolbox", IsShow: true, Label: "Toolbox-Menu", Path: "/toolbox", Sort: 1000},
-		PersonalMenu(),
 		{ID: "11", Disabled: false, Title: "xpack.menu", IsShow: true, Label: "Xpack-Menu", Sort: 1100,
 			Children: []dto.ShowMenu{
 				{ID: "118", Disabled: false, Title: "xpack.app.app", IsShow: true, Label: "XApp", Path: "/xpack/app", Sort: 100},
@@ -215,10 +214,10 @@ func MenuSort() []dto.MenuLabelSort {
 		{Label: "Website-Menu", Sort: 400},
 		{Label: "Website", Sort: 100},
 		{Label: "SSL", Sort: 200},
-		{Label: "PersonalXray", Sort: 210},
 		{Label: "SSL-DNS-RECORD", Sort: 220},
 		{Label: "WebsiteTemplate", Sort: 250},
 		{Label: "PHP", Sort: 300},
+		{Label: "Xray-Menu", Sort: 450},
 		{Label: "Database-Menu", Sort: 500},
 		{Label: "Container-Menu", Sort: 600},
 		{Label: "VirtualMachine", Sort: 650},
@@ -233,16 +232,6 @@ func MenuSort() []dto.MenuLabelSort {
 		{Label: "Terminal-Menu", Sort: 800},
 		{Label: "Cronjob-Menu", Sort: 900},
 		{Label: "Toolbox-Menu", Sort: 1000},
-		{Label: "Personal-Menu", Sort: 1050},
-		{Label: "PersonalMobile", Sort: 100},
-		{Label: "PersonalWaf", Sort: 200},
-		{Label: "PersonalNodes", Sort: 300},
-		{Label: "PersonalReports", Sort: 400},
-		{Label: "PersonalMonitor", Sort: 500},
-		{Label: "PersonalSync", Sort: 600},
-		{Label: "PersonalIntegrity", Sort: 700},
-		{Label: "PersonalAvailability", Sort: 800},
-		{Label: "PersonalAppearance", Sort: 900},
 		{Label: "Xpack-Menu", Sort: 1100},
 		{Label: "Log-Menu", Sort: 1200},
 		{Label: "Setting-Menu", Sort: 1300},
@@ -318,4 +307,8 @@ func RemoveMenuByID(menus []dto.ShowMenu, id string) []dto.ShowMenu {
 		result = append(result, menu)
 	}
 	return result
+}
+
+func XrayMenu() dto.ShowMenu {
+	return dto.ShowMenu{ID: "9101", Title: "menu.xray", Label: "Xray-Menu", Path: "/xray", IsShow: true, Sort: 450}
 }

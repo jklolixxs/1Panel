@@ -1,69 +1,103 @@
-# 1Panel 社区版 · 个人自用增强分支
+<p align="center"><a href="https://1panel.pro"><img src="https://resource.1panel.pro/img/1panel-logo.png" alt="1Panel" width="300" /></a></p>
+<p align="center">
+  Loved by a global community of <strong>2.5M+</strong> self-hosters.
+</p>
 
-[下载自用版](https://github.com/jklolixxs/1Panel/releases) · [安装与使用手册](docs/PERSONAL.md) · [更新检查与构建记录](https://github.com/jklolixxs/1Panel/actions/workflows/personal-upstream.yml) · [原项目](https://github.com/1Panel-dev/1Panel)
+<p align="center">
+  <a href="https://trendshift.io/repositories/2462" target="_blank"><img src="https://trendshift.io/api/badge/repositories/2462" alt="1Panel-dev%2F1Panel | Trendshift" style="width: 240px; height: auto;" /></a>
+</p>
 
-本项目由 [jklolixxs](https://github.com/jklolixxs) 在 1Panel 社区版基础上独立修改，仅用于个人学习、研究和自用。**与 1Panel 官方及 FIT2CLOUD 无隶属、合作或授权背书关系。** 原项目名称、商标及版权归各自权利人所有。原版的下载、文档和支持请前往官方渠道。
+<p align="center">
+  <a href="https://www.gnu.org/licenses/gpl-3.0.html"><img src="https://shields.io/github/license/1Panel-dev/1Panel?color=%231890FF" alt="License: GPL v3"></a>
+  <a href="https://discord.gg/bUpUqWqdRr"><img src="https://img.shields.io/discord/1318846410149335080?logo=discord&labelColor=%20%235462eb&logoColor=%20%23f5f5f5&color=%20%235462eb" alt="Discord"></a>
+  <a href="https://github.com/1Panel-dev/1Panel/releases"><img src="https://img.shields.io/github/v/release/1Panel-dev/1Panel" alt="GitHub release"></a>
+  <a href="https://github.com/1Panel-dev/1Panel"><img src="https://img.shields.io/github/stars/1Panel-dev/1Panel?color=%231890FF&style=flat-square" alt="Stars"></a>
+</p>
 
-本分支保留社区版的授权检查。新增的「自用增强」独立实现个人需要的功能，沿用面板登录和操作审计。仓库以 [上游稳定版 v2.6.1](https://github.com/1Panel-dev/1Panel/releases/tag/v2.6.1) 为首版基线。
+<p align="center">
+  <a href="/README.md"><img alt="English" src="https://img.shields.io/badge/English-d9d9d9"></a>
+  <a href="/docs/README.zh-Hans.md"><img alt="中文(简体)" src="https://img.shields.io/badge/中文(简体)-d9d9d9"></a>
+  <a href="/docs/README.ja.md"><img alt="日本語" src="https://img.shields.io/badge/日本語-d9d9d9"></a>
+  <a href="/docs/README.pt-br.md"><img alt="Português (Brasil)" src="https://img.shields.io/badge/Português (Brasil)-d9d9d9"></a>
+  <a href="/docs/README.ar.md"><img alt="العربية" src="https://img.shields.io/badge/العربية-d9d9d9"></a>
+  <a href="/docs/README.de.md"><img alt="Deutsch" src="https://img.shields.io/badge/Deutsch-d9d9d9"></a>
+  <a href="/docs/README.es-es.md"><img alt="Español" src="https://img.shields.io/badge/Español-d9d9d9"></a>
+  <a href="/docs/README.fr.md"><img alt="français" src="https://img.shields.io/badge/français-d9d9d9"></a>
+  <a href="/docs/README.ko.md"><img alt="한국어" src="https://img.shields.io/badge/한국어-d9d9d9"></a>
+  <a href="/docs/README.id.md"><img alt="Bahasa Indonesia" src="https://img.shields.io/badge/Bahasa Indonesia-d9d9d9"></a>
+  <a href="/docs/README.zh-Hant.md"><img alt="中文(繁體)" src="https://img.shields.io/badge/中文(繁體)-d9d9d9"></a>
+  <a href="/docs/README.tr.md"><img alt="Türkçe" src="https://img.shields.io/badge/Türkçe-d9d9d9"></a>
+  <a href="/docs/README.ru.md"><img alt="Русский" src="https://img.shields.io/badge/Русский-d9d9d9"></a>
+  <a href="/docs/README.ms.md"><img alt="Bahasa Melayu" src="https://img.shields.io/badge/Bahasa Melayu-d9d9d9"></a>
+  <a href="/docs/README.fa.md"><img alt="Persian" src="https://img.shields.io/badge/%D9%81%D8%A7%D8%B1%D8%B3%DB%8C-d9d9d9"></a>
+  <a href="/docs/README.lo.md"><img alt="ພາສາລາວ" src="https://img.shields.io/badge/%E0%BA%9E%E0%BA%B2%E0%BA%AA%E0%BA%B2%E0%BA%A5%E0%BA%B2%E0%BA%A7-d9d9d9"></a>
+</p>
 
-## 主要改动
+---
 
-- **首次启动就使用 HTTPS**。每台主机独立生成 IP 自签证书，支持 IPv4、IPv6 和指定公网 IP。明文 HTTP 无法打开管理页。可在面板中换证，也可在服务器终端重签。
-- **网站 → Xray 联动**。从 [MyPanel v2.1.1](https://github.com/jklolixxs/mypanel/tree/v2.1.1) 移植专用实例管理。支持业务证书、站点关联、REALITY 与 XHTTP、配置校验、启停、日志和上一版回滚。默认关闭，首次保存不会启动服务。
-- **自用增强**。九个独立页面覆盖移动查看、网站与主机运维、节点概况和界面设置。下表列出实际可用范围。
+## What is 1Panel?
 
-![网站监控页面，使用隔离测试站生成的访问数据](docs/personal/monitor.png)
+1Panel is a modern, open-source Linux server management panel and a lightweight AI management platform. Through an intuitive web interface, it provides users with comprehensive, one-stop server management capabilities:
+- **AI Management**: Offers a unified management platform from bare metal to agents (Metal-to-Agent). It integrates an AI gateway, and Skills Hub, while supporting centralized management of agents and models.
+- **Efficient Visual Operations**: Easily manage Linux servers through a web-based GUI, streamlining tasks such as host monitoring, file management, database management, and container management.
+- **Rapid Website Deployment**: Deeply integrates with popular website builders like WordPress and Halo. It enables one-click domain binding and SSL certificate configuration, significantly lowering the barrier to website creation.
+- **Curated App Store**: Features a built-in store of high-quality open-source applications, providing one-click installation and upgrade services to effortlessly extend server capabilities.
+- **Enterprise-Grade Security**: Deploys applications based on container technology to effectively minimize vulnerability exposure. It also provides security features such as WAF and log auditing to ensure comprehensive server protection.
+- **One-Click Data Backup**: Supports one-click backup and restoration, and integrates with various cloud storage solutions to ensure data security and prevent loss.
 
-| 入口 | 已实现 | 使用范围 |
-| --- | --- | --- |
-| 移动面板 | 主机指标、异常提示、管理快捷入口、主屏幕图标 | 响应式网页，需联网和有效登录 |
-| WAF | Coraza 与 OWASP CRS，观察、拦截、切回观察、规则命中记录 | 仅处理已接入本机 HTTP 代理的流量 |
-| 多机管理 | 双向 TLS 配对、分组、负载、内存、磁盘和健康状态 | 只读总览，无远程命令执行 |
-| 运维报表 | 近 24 小时或 7 天的资源、访问、登录、任务和备份汇总，导出 CSV | 使用已有记录，未采集的指标显示为缺失 |
-| 网站监控 | 请求量、流量、状态码、慢请求、证书到期、本机 HTTP 探测 | 读取当前访问日志，探测只针对已登记的本机 HTTP 站点 |
-| 资源同步 | 已授权静态文件的差异预览、校验、拉取与版本回退 | 独立目录，需手动发布，不覆盖生产网站 |
-| 网站防篡改 | 静态站点基线、定时比对、变化提示、单文件恢复 | 能发现变更，不阻止写入 |
-| 应用高可用 | 多实例轮询、健康摘除、恢复、手动维护 | 本机无状态 HTTP 应用，无法接管整机或数据库故障 |
-| 界面设置 | 自定义名称、图标、主题色、登录提示和菜单显隐排序 | 登录提示对访客可见，请勿填写敏感信息 |
+## Why 1Panel?
 
-## 新装
+| | 1Panel | cPanel / Plesk | aaPanel | Webmin |
+|--|--------|----------------|---------|--------|
+| Free & open source | ✅ | ❌ | Partial | ✅ |
+| AI management | ✅ | ❌ | ❌ | ❌ |
+| One-click app marketplace | ✅ 165+ apps | ❌ | ✅ | ❌ |
+| Modern UI (post-2020) | ✅ | ❌ | Partial | ❌ |
+| Docker / container management | ✅ | ❌ | ❌ | ❌ |
+| Active development | ✅ | ✅ | ✅ | Slow |
 
-首个发行包面向 **Linux x86_64**，在 Debian 12、systemd 环境验收。建议使用全新服务器。已安装官方版、其他分支或已有面板数据时请勿覆盖安装。请先核对[安装脚本](custom/installer/quick_start.sh)及[签名公钥](custom/release.pub)，再以管理员身份运行。
+## Quick Start
+
+Prepare your Linux server and run the following script:
 
 ```bash
-curl -fL --proto '=https' --proto-redir '=https' \
-  https://raw.githubusercontent.com/jklolixxs/1Panel/v2.6.1-custom.1/custom/installer/quick_start.sh \
-  -o 1panel-personal.sh
-sudo bash 1panel-personal.sh --lang zh
+bash -c "$(curl -sSL https://resource.1panel.pro/v2/quick_start.sh)"
 ```
 
-安装程序仅从本 Fork 下载发行包，验证签名和校验值后执行。默认尝试识别公网 IP。NAT、多网卡环境可改用 `sudo env PANEL_PUBLIC_IP=实际管理IP bash 1panel-personal.sh --lang zh`。只用内网时将该值设为 `local`，跳过公网 IP 查询。
+After installation, open `http://<your-server-ip>:<port>/<security-path>` in your browser.  
+Run `1pctl user-info` via SSH if you need to retrieve your access credentials.
 
-安装结束后，请保管终端显示的 **HTTPS 地址、随机安全入口、初始账号和密码**。浏览器默认不信任自签证书，首次登录前请通过可信终端核对 SHA-256 指纹。面板证书与网站证书分别管理。
+## Screenshot
 
-## 按需启用
+![1Panel UI](https://resource.1panel.pro/img/overview_en_v2.png)
 
-联动使用独立的 systemd 服务。自动依赖安装功能目前仅适用于 Debian 12 amd64，发现已有同路径程序时会停止。
+## Pro Edition
 
-```bash
-sudo 1pctl edge install-deps
-sudo 1pctl edge enable
-```
+1Panel OSS is free forever. 1Panel Pro and Ent adds features built for teams and production workloads:
 
-打开「网站 → Xray 联动」。请选择独立的业务域名和网站证书。已有网站使用 443 时请为联动选择空闲端口。不会自动接管现有站点或外部实例。
+| Feature | OSS | Pro | Ent |
+|---------|:---:|:---:|:---:|
+| One-click app installs | ✅ | ✅ | ✅ |
+| AI agents (OpenClaw) | 5 agent | Unlimited | ✅ |
+| WAF & advanced security | Basic | ✅ | ✅ |
+| Website tamper protection | ❌ | ✅ | ✅ |
+| Website uptime monitoring | ❌ | ✅ | ✅ |
+| Multi-node management | ❌ | ✅ | ✅ |
+| Custom logo & theme | ❌ | ✅ | ✅ |
+| KVM Web UI | ❌ | ❌ | ✅ |
+| AI Gateway | ❌ | ❌ | ✅ |
+| Priority support | ❌ | ❌ | ✅ |
 
-![网站菜单中的 Xray 联动，首次配置前](docs/personal/xray.png)
+## Community & Support
 
-本机的网站监控、报表、文件检查、移动页面和界面设置可直接使用。WAF、双实例分流、节点配对和资源同步需要 `sudo 1pctl personal enable`，初始配置不会新增对外监听。详见[节点与代理配置](docs/PERSONAL.md)。
+- **Discord** — [Join the community](https://discord.gg/bUpUqWqdRr) for help, feature requests, and show-and-tell
+- **Docs** — [1panel.pro/docs](https://1panel.pro/docs)
+- **Issues** — [GitHub Issues](https://github.com/1Panel-dev/1Panel/issues) for bug reports
 
-## 更新与回退
+## Security
 
-[GitHub Actions](.github/workflows/personal-upstream.yml) 计划每小时第 17 分钟检查官方正式版本和安装器，并支持手动运行。发现新版本时，脚本把变更拉到本仓库的 `sync/…` 候选分支，排除自有模块和工作流，分别运行构建和回归检查。冲突留待本仓库处理。**不会自动覆盖 main、推送到原仓库、向原仓库提交 PR 或升级你的服务器。** GitHub 的调度可能延迟。
+Found a vulnerability? Please read [SECURITY.md](/SECURITY.md) before disclosing.
 
-服务器使用本仓库签名包升级。请阅读[升级、备份与回退](docs/PERSONAL.md#升级与回退)，不要使用上游安装命令覆盖本分支。管理页保留更新提示，后端禁用会覆盖定制程序的原版更新包。
+## License
 
-## 源码与许可
-
-沿用 [GPLv3](LICENSE)。自 2026 年 12 月 20 日起的个人修改见[提交历史](https://github.com/jklolixxs/1Panel/commits/main)。保留了[原项目说明](docs/UPSTREAM.en.md)、[安装器许可](custom/installer/LICENSE)、[联动来源说明](custom/edge/NOTICE.md)和[上游版本记录](custom/upstream.json)。每次发布附上对应源码、构建脚本、校验清单和签名。依赖许可与复现方法见[手册](docs/PERSONAL.md#从源码构建)。
-
-请只在本 Fork 内处理个人改动。反馈时请隐去真实地址、凭据、安全入口和完整配置。
+Licensed under the [GNU General Public License v3.0](https://www.gnu.org/licenses/gpl-3.0.html).

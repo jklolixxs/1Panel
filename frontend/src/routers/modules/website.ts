@@ -44,12 +44,6 @@ const webSiteRouter = {
             },
         },
         {
-            path: '/websites/xray',
-            name: 'PersonalXray',
-            component: () => import('@/views/custom/edge/index.vue'),
-            meta: { icon: 'p-website', title: 'menu.xray' },
-        },
-        {
             path: '/websites/dns-record',
             name: 'SSL-DNS-RECORD',
             component: () => import('@/views/website/ssl/dns-record/index.vue'),

@@ -1,4 +1,4 @@
-//go:build personal_external_kvm || (!amd64 && !arm64)
+//go:build !amd64 && !arm64
 
 package helper
 

@@ -7,18 +7,39 @@ import (
 	"gorm.io/gorm"
 )
 
-// The sidebar is built from the saved menu, so a new page needs an entry there.
-var AddCustomMenu = &gormigrate.Migration{
-	ID: "jklolixxs-20261220-edge",
-	Migrate: func(tx *gorm.DB) error {
-		return helper.UpsertChildMenuByLabel(tx, "Website-Menu", dto.ShowMenu{
-			ID:       "9101",
-			Disabled: false,
-			Title:    "menu.xray",
-			IsShow:   true,
-			Label:    "PersonalXray",
-			Path:     "/websites/xray",
-			Sort:     210,
-		}, "SSL")
-	},
+var AddXrayMenu = &gormigrate.Migration{
+	ID:      "20261221-standalone-xray",
+	Migrate: func(tx *gorm.DB) error { return helper.UpdateHideMenu(tx, standaloneXray) },
+}
+
+// Only retire entries installed by the previous custom build. Keep user ordering
+// and carry the visibility choice across the move out of Websites.
+func standaloneXray(menus []dto.ShowMenu) []dto.ShowMenu {
+	item := helper.XrayMenu()
+	result := make([]dto.ShowMenu, 0, len(menus)+1)
+	found := false
+	for _, group := range menus {
+		if group.Label == "Personal-Menu" && group.ID == "9200" {
+			continue
+		}
+		if group.Label == "Website-Menu" {
+			children := group.Children[:0]
+			for _, child := range group.Children {
+				if child.Label == "PersonalXray" && child.ID == "9101" {
+					item.IsShow = child.IsShow
+					continue
+				}
+				children = append(children, child)
+			}
+			group.Children = children
+		}
+		if group.Label == item.Label {
+			found = true
+		}
+		result = append(result, group)
+	}
+	if found {
+		return result
+	}
+	return helper.UpsertMenuByLabel(result, item, "Website-Menu")
 }

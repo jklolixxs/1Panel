@@ -143,13 +143,7 @@ func (u *UpgradeService) LoadNotes(req dto.Upgrade) (string, error) {
 	return notes, nil
 }
 
-// Official packages overwrite the fork's core, agent and 1pctl. Package
-// changes must go through the fork's local, backed-up installer.
 func (u *UpgradeService) Upgrade(req dto.Upgrade) error {
-	return fmt.Errorf("自用版仅支持本机安装和回退，请使用 https://github.com/jklolixxs/1Panel/releases")
-}
-
-func (u *UpgradeService) upstreamUpgrade(req dto.Upgrade) error {
 	global.LOG.Info("start to upgrade now...")
 	itemArch, err := loadArch()
 	if err != nil {
@@ -281,13 +275,7 @@ func (u *UpgradeService) upstreamUpgrade(req dto.Upgrade) error {
 	return nil
 }
 
-// Official packages overwrite the fork's core, agent and 1pctl. Package
-// changes must go through the fork's local, backed-up installer.
 func (u *UpgradeService) Rollback(req dto.OperateByID) error {
-	return fmt.Errorf("自用版仅支持本机安装和回退，请使用 https://github.com/jklolixxs/1Panel/releases")
-}
-
-func (u *UpgradeService) upstreamRollback(req dto.OperateByID) error {
 	log, _ := upgradeLogRepo.Get(repo.WithByID(req.ID))
 	if log.ID == 0 {
 		return buserr.New("ErrRecordNotFound")

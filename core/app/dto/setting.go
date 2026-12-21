@@ -2,8 +2,6 @@ package dto
 
 import (
 	"time"
-
-	"github.com/1Panel-dev/1Panel/core/custom/ops"
 )
 
 const DefaultPanelCache = `{"tabs":true,"pagination":true,"refresh":true,"search":false,"duration":"24h"}`
@@ -295,20 +293,19 @@ type AppstoreConfig struct {
 }
 
 type LoginSetting struct {
-	PersonalLook       ops.Appearance `json:"personalLook"`
-	IsDemo             bool           `json:"isDemo"`
-	IsIntl             bool           `json:"isIntl"`
-	IsOffline          bool           `json:"isOffline"`
-	IsEnterprise       bool           `json:"isEnterprise"`
-	IsMasterProductPro bool           `json:"isMasterProductPro"`
-	Language           string         `json:"language"`
-	MenuTabs           string         `json:"menuTabs"`
-	MenuAccordion      string         `json:"menuAccordion"`
-	PanelCache         string         `json:"panelCache"`
-	PanelName          string         `json:"panelName"`
-	Theme              string         `json:"theme"`
-	NeedCaptcha        bool           `json:"needCaptcha"`
-	PasskeySetting     bool           `json:"passkeySetting"`
+	IsDemo             bool   `json:"isDemo"`
+	IsIntl             bool   `json:"isIntl"`
+	IsOffline          bool   `json:"isOffline"`
+	IsEnterprise       bool   `json:"isEnterprise"`
+	IsMasterProductPro bool   `json:"isMasterProductPro"`
+	Language           string `json:"language"`
+	MenuTabs           string `json:"menuTabs"`
+	MenuAccordion      string `json:"menuAccordion"`
+	PanelCache         string `json:"panelCache"`
+	PanelName          string `json:"panelName"`
+	Theme              string `json:"theme"`
+	NeedCaptcha        bool   `json:"needCaptcha"`
+	PasskeySetting     bool   `json:"passkeySetting"`
 }
 
 type PasskeyRegisterRequest struct {

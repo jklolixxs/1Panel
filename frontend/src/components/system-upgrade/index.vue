@@ -23,31 +23,30 @@
                     class="-mt-0.5"
                     :hidden="version === 'Waiting' || !hasNewVersion"
                 >
-                    <el-link
-                        class="ml-2"
-                        type="primary"
-                        href="https://github.com/jklolixxs/1Panel/releases"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                    >
-                        {{ $t('commons.button.update') }} · jklolixxs
+                    <el-link class="ml-2" underline="never" type="primary" @click="onLoadUpgradeInfo">
+                        {{ $t('commons.button.update') }}
                     </el-link>
                 </el-badge>
                 <el-tag v-if="version === 'Waiting'" round class="ml-2.5">{{ $t('setting.upgrading') }}</el-tag>
             </div>
         </div>
 
+        <Upgrade ref="upgradeRef" @search="search" />
         <Releases ref="releasesRef" />
     </div>
 </template>
 
 <script setup lang="ts">
 import { getSettingBaseInfo } from '@/api/modules/setting';
+import Upgrade from '@/components/system-upgrade/upgrade/index.vue';
 import Releases from '@/components/system-upgrade/releases/index.vue';
+import i18n from '@/lang';
+import { MsgSuccess } from '@/utils/message';
 import { onMounted, ref } from 'vue';
 import { useGlobalStore } from '@/composables/useGlobalStore';
 
-const { isOffline, isMasterPro, isEE, isIntl, isAdmin, hasNewVersion } = useGlobalStore();
+const { isOffline, isMasterPro, isEE, isIntl, isAdmin, hasNewVersion, globalStore } = useGlobalStore();
+const upgradeRef = ref();
 const releasesRef = ref();
 
 const version = ref<string>('');
@@ -83,6 +82,18 @@ const toEdition = () => {
     } else {
         window.open('https://1panel.pro/pricing' + '', '_blank', 'noopener,noreferrer');
     }
+};
+
+const onLoadUpgradeInfo = async () => {
+    const result = await globalStore.checkForUpgrade();
+    if (!result) {
+        return;
+    }
+    if (!result.upgradeVersion) {
+        MsgSuccess(i18n.global.t('setting.noUpgrade'));
+        return;
+    }
+    await upgradeRef.value?.acceptParams(result);
 };
 
 onMounted(() => {

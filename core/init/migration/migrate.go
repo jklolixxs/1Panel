@@ -80,7 +80,6 @@ func coreMigrations() []*gormigrate.Migration {
 		migrations.MoveOpsReportMenuToAgent,
 		migrations.AddNetworkMenu,
 		migrations.AddDnsRecordMenu,
-		migrations.AddCustomMenu,
-		migrations.AddPersonalMenu,
+		migrations.AddXrayMenu,
 	}
 }

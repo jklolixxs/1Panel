@@ -1,6 +1,6 @@
 base:
   install_dir: /opt
-  mode: stable
+  mode: dev
   is_demo: false
   is_offline: false
   is_enterprise: false

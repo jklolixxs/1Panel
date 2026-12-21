@@ -209,7 +209,7 @@
                                 </el-col>
                                 <el-col :span="2">
                                     <el-button
-                                        @click="removeReplace(Number(index))"
+                                        @click="removeReplace(index)"
                                         type="danger"
                                         link
                                         size="small"

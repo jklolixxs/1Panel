@@ -7,7 +7,6 @@ import (
 	"github.com/1Panel-dev/1Panel/core/app/repo"
 	"github.com/1Panel-dev/1Panel/core/app/service"
 	"github.com/1Panel-dev/1Panel/core/constant"
-	"github.com/1Panel-dev/1Panel/core/custom/paneltls"
 	"github.com/1Panel-dev/1Panel/core/global"
 	"github.com/1Panel-dev/1Panel/core/utils/common"
 	"github.com/1Panel-dev/1Panel/core/utils/ctl_conf"
@@ -28,23 +27,7 @@ func Init() {
 	global.CONF.Conn.Ipv6, _ = settingRepo.GetValueByKey("Ipv6")
 	global.CONF.Base.Edition, _ = settingRepo.GetValueByKey("Edition")
 	global.CONF.Conn.BindAddress, _ = settingRepo.GetValueByKey("BindAddress")
-	// Management is HTTPS-only, including the very first request after installation.
-	mode, err := settingRepo.GetValueByKey("SSL")
-	if err != nil {
-		panic(err)
-	}
-	cert, err := paneltls.Bootstrap(paneltls.Directory(global.CONF.Base.InstallDir), mode == constant.StatusDisable)
-	if err != nil {
-		panic(err)
-	}
-	constant.CertStore.Store(cert)
-	if mode != constant.StatusEnable {
-		if err = settingRepo.Update("SSL", constant.StatusEnable); err != nil {
-			panic(err)
-		}
-	}
-	global.CONF.Conn.SSL = constant.StatusEnable
-	global.LOG.Infof("Panel TLS certificate SHA-256: %s", paneltls.Fingerprint(cert))
+	global.CONF.Conn.SSL, _ = settingRepo.GetValueByKey("SSL")
 	if err := settingRepo.Update("SystemStatus", "Free"); err != nil {
 		global.LOG.Fatalf("init service before start failed, err: %v", err)
 	}
