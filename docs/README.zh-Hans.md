@@ -1,3 +1,5 @@
+> 本仓库为增加独立 Xray 分区的个人构建。请使用[固定安装与升级命令](PERSONAL.md#固定命令)或查看[最新正式版](https://github.com/jklolixxs/1Panel/releases/latest)。下方的上游命令会安装官方版本。
+
 <p align="center"><a href="https://1panel.cn"><img src="http://1panel.oss-cn-hangzhou.aliyuncs.com/img/1panel-logo.png" alt="1Panel" width="300" /></a></p>
 <p align="center"><b>现代化、开源的 Linux 服务器运维管理面板</b></p>
 <p align="center">

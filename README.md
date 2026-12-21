@@ -1,3 +1,29 @@
+# 1Panel · 独立 Xray 分区
+
+基于 1Panel 社区版的非官方个人构建，适用于 Linux x86_64。保留官方 HTTP 和 SSL 逻辑。可关联已有 Docker Xray 容器，编辑、生成和导出配置，联动 OpenResty。
+
+[最新 Release](https://github.com/jklolixxs/1Panel/releases/latest) · [安装、升级与回退手册](docs/PERSONAL.md) · [功能截图](docs/PERSONAL.md#打开独立分区) · [构建与验收](docs/XRAY-BUILD.md)
+
+**全新安装** · 只在未安装 1Panel 的主机上执行。
+
+```bash
+curl -fsSL --proto '=https' --proto-redir '=https' \
+  https://github.com/jklolixxs/1Panel/releases/latest/download/1panel-personal.sh \
+  -o 1panel-personal.sh && sudo bash 1panel-personal.sh --lang zh
+```
+
+**从旧自用版升级** · 仅适用于本仓库 v2.6.1-custom.1 标准 systemd 安装。先备份并预留面板重启时间。升级后沿用原地址及 SSL 设置。末尾追加 `--check` 可只做预检。
+
+```bash
+curl -fsSL --proto '=https' --proto-redir '=https' \
+  https://github.com/jklolixxs/1Panel/releases/latest/download/1panel-personal.sh \
+  -o 1panel-personal.sh && sudo bash 1panel-personal.sh --upgrade
+```
+
+这两条命令跟随最新正式版。下方为上游社区版说明，其中的官方安装和更新入口会安装官方版本。
+
+---
+
 <p align="center"><a href="https://1panel.pro"><img src="https://resource.1panel.pro/img/1panel-logo.png" alt="1Panel" width="300" /></a></p>
 <p align="center">
   Loved by a global community of <strong>2.5M+</strong> self-hosters.
