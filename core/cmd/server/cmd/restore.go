@@ -56,8 +56,11 @@ var restoreCmd = &cobra.Command{
 		if err := files.CopyItem(true, true, path.Join(tmpPath, "lang"), "/usr/local/bin"); err != nil {
 			return err
 		}
-		if err := files.CopyItem(false, true, path.Join(tmpPath, "GeoIP.mmdb"), path.Join(baseDir, "1panel/geo")); err != nil {
-			return err
+		// Only older backups contain the separately managed GeoIP database.
+		if geo := path.Join(tmpPath, "GeoIP.mmdb"); files.Stat(geo) {
+			if err := files.CopyItem(false, true, geo, path.Join(baseDir, "1panel/geo")); err != nil {
+				return err
+			}
 		}
 		_, _ = cmdUtils.NewCommandMgr().RunWithStdout("chmod", "755", "/usr/local/bin/1panel-agent", "/usr/local/bin/1panel-core")
 
@@ -67,9 +70,6 @@ var restoreCmd = &cobra.Command{
 		}
 		_, _ = cmdUtils.NewCommandMgr().RunWithStdout("chmod", "755", "/usr/local/bin/1pctl")
 		_, _ = cmdUtils.NewCommandMgr().RunWithStdout("cp", "-r", path.Join(tmpPath, "lang"), "/usr/local/bin")
-		geoPath := path.Join(global.CONF.Base.InstallDir, "1panel/geo")
-		_ = os.MkdirAll(geoPath, os.ModePerm)
-		_, _ = cmdUtils.NewCommandMgr().RunWithStdout("cp", path.Join(tmpPath, "GeoIP.mmdb"), geoPath+"/")
 
 		fmt.Println(i18n.GetMsgByKeyForCmd("RestoreStep3"))
 		svcBasePath, _ := controller.GetServicePath("")

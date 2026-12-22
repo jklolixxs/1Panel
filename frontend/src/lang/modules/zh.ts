@@ -4012,6 +4012,7 @@ const message = {
         upgrading: '正在升级中，请稍候...',
         upgradeHelper: '升级操作需要重启 1Panel 服务，是否继续？',
         noUpgrade: '当前已经是最新版本',
+        upgradeCheckFailed: '无法检查 jklolixxs/1Panel 的更新，请检查 GitHub 连接或发布清单后重试。',
         versionHelper: '1Panel 版本号命名规则为： [大版本].[功能版本].[Bug 修复版本]，例：',
         rollbackLocalHelper: '主节点暂不支持直接回滚，请手动执行 1pctl restore 命令回滚！',
         upgradeCheck: '检查更新',

@@ -4,13 +4,19 @@
 
 [最新正式版](https://github.com/jklolixxs/1Panel/releases/latest) · [在线脚本](../custom/installer/quick_start.sh) · [发布公钥](../custom/release.pub) · [构建与验证](XRAY-BUILD.md) · [旧版手册](https://github.com/jklolixxs/1Panel/blob/v2.6.1-custom.1/docs/PERSONAL.md)
 
+## 面板内更新
+
+从 v2.6.1-xray.2 起，面板在管理员打开面板时检查更新，也可以手动点击页脚的「更新」。版本记录和说明取自 [jklolixxs/1Panel 的 Releases](https://github.com/jklolixxs/1Panel/releases)。检查时验证最新正式版的 `SHA256SUMS` 和对应标签下的 `SHA256SUMS.sig`，下载后校验安装包哈希。网络或签名异常时请稍后重新检查。发布说明暂时无法获取时，仍会显示已验证的新版本和对应链接。
+
+**发布约定** · 同步上游后，在本仓库发布正式 Release 并设为 Latest。标签、包内 `source.json` 的 `build`、`1pctl` 的 `ORIGINAL_VERSION` 使用相同的完整版本号。上游版本不变时递增构建号，例如从 `v2.6.1-xray.1` 到 `v2.6.1-xray.2`。上游升级时可从 `v2.6.2-xray.1` 重新计数。沿用 `1panel-<标签>-linux-amd64.tar.gz` 的命名、签名清单和固定脚本。仅合并分支或推送标签不会触发面板更新。
+
 ## 固定命令
 
 脚本在每次执行时读取本仓库最新正式版的清单。版本号只出现在发布文件中，下列命令可以直接保存。任选与主机相符的一种操作。首次执行前请核对脚本和公钥。请在自己控制的服务器目录中操作，避免覆盖同名脚本。已是 root 时可去掉 `sudo`。
 
 ### 旧版升级
 
-**仅支持本仓库 v2.6.1-custom.1 的标准 systemd 安装。** 需要 Linux x86_64、Python 3.9+（含 SQLite、SSL）和 diffutils。请先做好独立备份，保留 SSH 会话并预留短暂的面板维护窗口。官方版及其他分支请勿使用本迁移流程。
+**仅支持本仓库 v2.6.1-custom.1 和 v2.6.1-xray.1 的标准 systemd 安装。** 首个 Xray 版在面板内显示 v2.6.1，页脚仍使用官方源。用以下脚本迁移一次。脚本会比对首个 Xray 版 Core 与 Agent 的文件哈希。需要 Linux x86_64、Python 3.9+（含 SQLite、SSL）和 diffutils。请先做好独立备份，保留 SSH 会话并预留短暂的面板维护窗口。官方版及其他分支请勿使用本迁移流程。
 
 ```bash
 curl -fsSL --proto '=https' --proto-redir '=https' \
@@ -22,7 +28,7 @@ curl -fsSL --proto '=https' --proto-redir '=https' \
 - 迁移会先检查旧附加服务。若 `1panel-edge` 或 `1panel-personal` 还在运行或已启用自启，脚本会停止。请先确认业务已切换，再按旧版手册处理相应服务。脚本不会代你停掉这些服务。
 - 通过检查后会短暂重启 Core 和 Agent，在原面板目录的 `xray-migrations` 下备份原程序、1pctl 和 Core 数据库。**记下终端显示的本次备份路径。** 如果切换期间服务检查失败，工具会尝试恢复原程序。旧版的附加功能入口将移除，旧业务文件和已有 Docker 容器保留。
 - **继续用原登录地址和账号**。升级保留管理端口、安全入口和 SSL 选择。原来用 HTTPS 的服务器升级后仍使用 HTTPS。确需改回 HTTP 时，可在可信管理网络或隧道中执行 `sudo 1pctl reset https`，再把原地址的协议改为 HTTP。
-- 再次执行时，如果 Core 和 Agent 均与最新包相同，会提示无需升级。官方面板的在线更新会替换本构建，保留独立分区请使用本仓库发布的升级入口。
+- 再次执行时，如果 Core 和 Agent 均与最新包相同，会提示无需升级。迁移后请使用面板内的「更新」。
 
 ### 全新安装
 
@@ -49,7 +55,7 @@ sudo bash 1panel-personal.sh --upgrade --check
 
 第一条验证签名、安装包哈希和包内文件，不执行安装。第二条用于已装旧版的服务器。脚本将校验清单、签名和安装包限定到同一版本。下载或校验失败会中止。脚本结束时清理临时下载。
 
-如需离线校验或回退，请使用[本次迁移对应的 Release](https://github.com/jklolixxs/1Panel/releases/tag/v2.6.1-xray.1)。在同一空目录准备 `1panel-personal.sh`、两个 tar.gz 压缩包、`xray-only.patch`、`SHA256SUMS`、`SHA256SUMS.sig` 及已核对的公钥 `release.pub`。发布公钥文件的 SHA-256 为 `0f34aae203f2e04feb49570f1f47c1d7cd9c13a3c27c2b920f8c7d90f85b8835`，沿用旧自用版公钥。
+如需离线校验或回退，请使用[迁移时安装的那个 Release](https://github.com/jklolixxs/1Panel/releases)。在同一空目录准备 `1panel-personal.sh`、两个 tar.gz 压缩包、`xray-only.patch`、`SHA256SUMS`、`SHA256SUMS.sig` 及已核对的公钥 `release.pub`。发布公钥文件的 SHA-256 为 `0f34aae203f2e04feb49570f1f47c1d7cd9c13a3c27c2b920f8c7d90f85b8835`，沿用旧自用版公钥。下方以首个 Xray 版为例，校验其他版本时请替换两处文件名中的版本号。
 
 ```bash
 openssl dgst -sha256 -verify release.pub -signature SHA256SUMS.sig SHA256SUMS &&

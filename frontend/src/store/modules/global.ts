@@ -112,7 +112,6 @@ const GlobalStore = defineStore('GlobalState', {
     actions: {
         async checkForUpgrade() {
             const session = upgradeSession;
-            this.hasNewVersion = false;
             upgradeRequest ??= loadUpgradeInfo().finally(() => {
                 if (session === upgradeSession) {
                     upgradeRequest = undefined;

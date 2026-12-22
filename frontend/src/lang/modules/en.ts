@@ -4404,6 +4404,8 @@ const message = {
         upgrading: 'Upgrading, please wait...',
         upgradeHelper: 'The upgrade requires restarting the 1Panel service. Continue?',
         noUpgrade: 'It is currently the latest version',
+        upgradeCheckFailed:
+            'Could not check jklolixxs/1Panel for updates. Check GitHub connectivity and the release manifest, then try again.',
         versionHelper:
             'Name rules: [major version].[functional version].[Bug fix version], as shown in the following example:',
         rollbackLocalHelper:

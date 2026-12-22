@@ -50,6 +50,44 @@ func UpdateInFile(filePath, key, value string) error {
 	})
 }
 
+// PrepareUpgrade fills the stock installer template before it replaces the live 1pctl.
+func PrepareUpgrade(current, template, tag string) error {
+	// Retain the owner-only permissions of the migration installer when
+	// copying the local control settings into the release template.
+	if err := os.Chmod(template, 0700); err != nil {
+		return err
+	}
+	values := map[string]string{"ORIGINAL_VERSION": tag}
+	for _, key := range []string{
+		"BASE_DIR", "LANGUAGE", "ORIGINAL_PORT", "ORIGINAL_ENTRANCE",
+		"ORIGINAL_USERNAME", "ORIGINAL_PASSWORD", "PANEL_EDITION",
+	} {
+		value, err := LoadFromFile(current, key)
+		if err != nil {
+			if key == "PANEL_EDITION" {
+				continue
+			}
+			return err
+		}
+		values[key] = value
+	}
+	err := rewriteFile(template, func(line string) (string, bool) {
+		key, _, ok := strings.Cut(line, "=")
+		if value, exists := values[key]; ok && exists {
+			delete(values, key)
+			return key + "=" + value, true
+		}
+		return line, true
+	})
+	if err != nil {
+		return err
+	}
+	for key := range values {
+		return fmt.Errorf("missing %s in packaged 1pctl", key)
+	}
+	return nil
+}
+
 func RemoveValueFromFile(filePath, key, value string) error {
 	target := key + "=" + value
 	return rewriteFile(filePath, func(line string) (string, bool) {

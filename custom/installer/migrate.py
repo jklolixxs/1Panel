@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""只用于本地 v2.6.1-custom.1 与本包之间的切换。以 python3 -I 运行。"""
+"""从旧自用版或首个 Xray 发行包迁移到支持面板内更新的版本。以 python3 -I 运行。"""
 import fcntl
 import hashlib
 import json
@@ -21,6 +21,12 @@ PKG = Path(__file__).resolve().parent
 BIN = Path("/usr/local/bin")
 NAMES = ("1panel-core", "1panel-agent", "1pctl")
 LEGACY = "v2.6.1-custom.1"
+# v2.6.1-xray.1 used the stock version string. Identify both installed
+# executables by their signed release hashes before allowing migration.
+FIRST_XRAY = {
+    "1panel-core": "96d410046eaa127c03a4acf830d36f1eaf42c8c9a245b4462b7a8c89abbaf822",
+    "1panel-agent": "75868d99db6f3590a7312261310d06a6f93bc228738394cd9b959797d00100b0",
+}
 ROW = "20261221-standalone-xray"
 os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
 os.umask(0o077)
@@ -29,6 +35,19 @@ os.umask(0o077)
 def require(condition, message):
     if not condition:
         raise RuntimeError(message)
+
+
+def check_source(version):
+    if version == "v2.6.1":
+        for name, digest in FIRST_XRAY.items():
+            require(hashlib.sha256((BIN / name).read_bytes()).hexdigest() == digest,
+                    "当前程序与 v2.6.1-xray.1 发行包不一致，已停止。")
+        return "from-xray"
+    require(version == LEGACY, "仅支持 v2.6.1-custom.1 或 v2.6.1-xray.1。新版请使用面板内更新。")
+    origin = json.loads(Path("/usr/local/lib/1panel-custom/source.json").read_text())
+    require(origin.get("version") == LEGACY and origin.get("commit") == "56a4e767f19e0af8820a719a936fa6aa5146f348",
+            "当前程序与旧自用版发行记录不一致。")
+    return "from-custom"
 
 
 def systemctl(*args, check=True):
@@ -130,28 +149,32 @@ def main():
     parent = root / "xray-migrations"
     require(not parent.is_symlink(), "备份目录不能是软链接。")
     info = preferences(database)
+    build = json.loads((PKG / "source.json").read_text())["build"]
+    template = (PKG / "1pctl").read_text().splitlines()
+    require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+-xray\.[0-9]+", build)
+            and "ORIGINAL_VERSION=" + build in template, "安装包的发行标签与 1pctl 不一致。")
     if undo:
         src = Path(args[1])
+        marker = "from-xray" if (src / "from-xray").is_file() else "from-custom"
         require(src.is_absolute() and src.resolve() == src and src.parent == parent and src.name.startswith("switch-")
-                and (src / "from-custom").is_file() and src.stat().st_uid == 0 and not src.stat().st_mode & 0o077,
+                and (src / marker).is_file() and src.stat().st_uid == 0 and not src.stat().st_mode & 0o077,
                 "请指定本工具创建的原始备份。")
-        require(vals["ORIGINAL_VERSION"] == "v2.6.1", "安装版本不匹配。")
+        require(vals["ORIGINAL_VERSION"] == build, "安装版本不匹配。")
         for n in NAMES[:2]:
             require(hashlib.sha256((BIN/n).read_bytes()).digest() == hashlib.sha256((PKG/n).read_bytes()).digest(),
                     "程序已变更，不能直接回退。")
-        binding = root / "xray/binding.json"
-        require(not binding.exists() or not json.loads(binding.read_bytes()).get("Active"), "回退前请先在面板解除 OpenResty 联动。")
+        if marker == "from-custom":
+            binding = root / "xray/binding.json"
+            require(not binding.exists() or not json.loads(binding.read_bytes()).get("Active"), "回退前请先在面板解除 OpenResty 联动。")
         target_ssl = preferences(src / "core.db")["SSL"]
+        target_version = LEGACY if marker == "from-custom" else "v2.6.1"
     else:
-        origin = json.loads(Path("/usr/local/lib/1panel-custom/source.json").read_text())
-        require(origin.get("version") == vals["ORIGINAL_VERSION"] == LEGACY and
-                origin.get("commit") == "56a4e767f19e0af8820a719a936fa6aa5146f348",
-                "此工具只适用于已有的 v2.6.1-custom.1 发行版。")
+        marker = check_source(vals["ORIGINAL_VERSION"])
         keys = ("BASE_DIR", "ORIGINAL_PORT", "ORIGINAL_ENTRANCE", "ORIGINAL_USERNAME", "ORIGINAL_PASSWORD", "LANGUAGE", "PANEL_EDITION")
-        template = (PKG / "1pctl").read_text().splitlines()
         control = "".join((k+"="+vals[k] if k in keys else line)+"\n"
                           for line in template for k in (line.split("=", 1)[0],))
         target_ssl = info["SSL"]
+        target_version = build
     ready(database, info["SSL"], 4)
     if args == ["--check"]:
         print("旧版检查通过。未替换程序。迁移会保留面板的 SSL 选择。")
@@ -174,10 +197,10 @@ def main():
         systemctl("start", *NAMES[:2])
         ready(database, target_ssl, 50)
         after = preferences(database)
-        require(("Xray-Menu" in after["HideMenu"]) != undo and
-                after["SystemVersion"] == (LEGACY if undo else "v2.6.1"), "版本或菜单校验失败。")
+        require(("Xray-Menu" in after["HideMenu"]) == (target_version != LEGACY) and
+                after["SystemVersion"] == target_version, "版本或菜单校验失败。")
         if not undo:
-            (backup / "from-custom").touch()
+            (backup / marker).touch()
     except BaseException:
         signal.signal(signal.SIGTERM, signal.SIG_IGN)
         signal.signal(signal.SIGINT, signal.SIG_IGN)

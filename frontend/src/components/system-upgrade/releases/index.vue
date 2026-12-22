@@ -31,12 +31,6 @@
                         <template #title>
                             <span class="version">{{ item.version }}</span>
                             <span v-if="!isMobile" class="date">{{ item.createdAt }}</span>
-                            <svg-icon class="icon" iconName="p-featureshitu"></svg-icon>
-                            <span class="icon-span">{{ item.newCount }}</span>
-                            <svg-icon class="icon" iconName="p-youhuawendang"></svg-icon>
-                            <span class="icon-span">{{ item.optimizationCount }}</span>
-                            <svg-icon class="icon" iconName="p-bug"></svg-icon>
-                            <span class="icon-span">{{ item.fixCount }}</span>
                         </template>
                         <div class="panel-MdEditor">
                             <MarkDownEditor :content="item.content" />
@@ -46,12 +40,15 @@
             </el-collapse>
             <el-empty v-else>
                 <template #description>
-                    <span class="input-help">
-                        {{ $t('setting.releaseHelper') }}
-                        <el-link class="pageRoute" icon="Position" type="primary">
-                            {{ $t('firewall.quickJump') }}
-                        </el-link>
-                    </span>
+                    <el-link
+                        href="https://github.com/jklolixxs/1Panel/releases"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        icon="Position"
+                        type="primary"
+                    >
+                        jklolixxs/1Panel · GitHub Releases
+                    </el-link>
                 </template>
             </el-empty>
         </div>
@@ -144,17 +141,13 @@ defineExpose({
 .version {
     margin-left: 10px;
     display: inline-block;
-    width: 50px;
+    white-space: nowrap;
 }
 .date {
     margin-left: 20px;
     margin-right: 40px;
     display: inline-block;
     width: 100px;
-}
-.icon-span {
-    display: inline-block;
-    width: 10px;
 }
 .panel-MdEditor {
     :deep(.md-editor-preview) {
@@ -166,16 +159,6 @@ defineExpose({
 }
 :deep(.el-collapse-item__content) {
     padding: 0px;
-}
-.icon {
-    display: inline-block;
-    font-size: 7px;
-    margin-left: 50px;
-}
-.pageRoute {
-    font-size: 12px;
-    margin-left: 5px;
-    margin-top: -4px;
 }
 .release-settings {
     margin-bottom: 16px;

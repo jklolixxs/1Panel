@@ -122,6 +122,9 @@ awk -v f="$archive" '$2 == f && length($1) == 64 && $1 ~ /^[0-9a-f]+$/ {
 tar --no-same-owner -xzf "$archive"
 cd "${archive%.tar.gz}"
 sha256sum --check --quiet FILES.sha256 || fail "包内文件校验失败。"
+if [[ $version != v2.6.1-xray.1 ]]; then
+    grep -Fxq "ORIGINAL_VERSION=$version" 1pctl || fail "安装包的版本号与发行标签不一致。"
+fi
 
 case $mode in
     verify) echo "签名、安装包和包内文件校验通过。未执行安装。" ;;

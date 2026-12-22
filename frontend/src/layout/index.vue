@@ -206,6 +206,9 @@ onBeforeUnmount(() => {
     timer = null;
 });
 onMounted(() => {
+    if (globalStore.isAdmin && !globalStore.isEnterprise && !globalStore.isOffline) {
+        void globalStore.checkForUpgrade();
+    }
     cacheCleanupTimer = setInterval(() => prunePanelCache(), 300000);
     if (openMenuTabs.value && !tabsStore.activeTabPath) {
         handleMenuClick('/');

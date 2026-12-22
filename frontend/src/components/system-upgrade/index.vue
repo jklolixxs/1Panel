@@ -23,7 +23,14 @@
                     class="-mt-0.5"
                     :hidden="version === 'Waiting' || !hasNewVersion"
                 >
-                    <el-link class="ml-2" underline="never" type="primary" @click="onLoadUpgradeInfo">
+                    <el-link
+                        class="ml-2"
+                        underline="never"
+                        type="primary"
+                        title="jklolixxs/1Panel · GitHub Releases"
+                        :disabled="checking"
+                        @click="onLoadUpgradeInfo"
+                    >
                         {{ $t('commons.button.update') }}
                     </el-link>
                 </el-badge>
@@ -41,7 +48,7 @@ import { getSettingBaseInfo } from '@/api/modules/setting';
 import Upgrade from '@/components/system-upgrade/upgrade/index.vue';
 import Releases from '@/components/system-upgrade/releases/index.vue';
 import i18n from '@/lang';
-import { MsgSuccess } from '@/utils/message';
+import { MsgError, MsgSuccess } from '@/utils/message';
 import { onMounted, ref } from 'vue';
 import { useGlobalStore } from '@/composables/useGlobalStore';
 
@@ -50,6 +57,7 @@ const upgradeRef = ref();
 const releasesRef = ref();
 
 const version = ref<string>('');
+const checking = ref(false);
 
 const search = async () => {
     const res = await getSettingBaseInfo();
@@ -85,12 +93,17 @@ const toEdition = () => {
 };
 
 const onLoadUpgradeInfo = async () => {
-    const result = await globalStore.checkForUpgrade();
+    if (checking.value) return;
+    checking.value = true;
+    const result = await globalStore.checkForUpgrade().finally(() => {
+        checking.value = false;
+    });
     if (!result) {
+        if (isAdmin.value) MsgError(i18n.global.t('setting.upgradeCheckFailed'));
         return;
     }
     if (!result.upgradeVersion) {
-        MsgSuccess(i18n.global.t('setting.noUpgrade'));
+        MsgSuccess(`jklolixxs/1Panel · ${i18n.global.t('setting.noUpgrade')}`);
         return;
     }
     await upgradeRef.value?.acceptParams(result);
