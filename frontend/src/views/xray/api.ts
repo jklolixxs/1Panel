@@ -9,15 +9,26 @@ export type Container = {
     state: string;
     network: string;
     paths: string[];
+    directories?: ConfigDirectory[];
     mounts: { source: string; destination: string; rw: boolean; type: string }[];
 };
 export type Binding = { id: string; path: string; host: boolean };
-export type ConfigFile = { name: string; size: number; modified: number; backup: boolean };
+export type ConfigDirectory = { source: string; destination: string; count: number; individual: boolean };
+export type ConfigFile = {
+    name: string;
+    size: number;
+    modified: number;
+    backup: boolean;
+    pending?: boolean;
+    containerName?: string;
+};
 export type Workspace = Binding & {
     hostPath: string;
     readOnly: boolean;
     single: boolean;
     directBind: boolean;
+    grouped?: boolean;
+    individual?: boolean;
     token: string;
     files: ConfigFile[];
 };
@@ -157,7 +168,9 @@ export const networkLabel = (key: string) =>
         masque: 'MASQUE',
     })[key] || key;
 const api = '/core/xray';
-export const overview = () => http.get<Page>(api, {}, { timeout: 40000 });
+export const overview = (silent = false) =>
+    http.get<Page>(api, {}, { timeout: 40000, errorMessageMode: silent ? 'manual' : 'default' });
+export const listFiles = () => http.get<Workspace>(api + '/files', {}, { timeout: 15000, errorMessageMode: 'manual' });
 export const post = async <T = void>(op: string, data: object) =>
     (await http.post<T>(api + '/' + op, data, 130000)).data;
 export const confirm = async (title: string, content: string, label: string) =>

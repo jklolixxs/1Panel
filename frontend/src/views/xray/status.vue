@@ -19,7 +19,7 @@
             {{ page.workspace.readOnly ? '（容器只读）' : '' }}
         </el-descriptions-item>
         <el-descriptions-item label="配置文件">
-            {{ page.workspace.files.length }} 个 ·
+            {{ page.workspace.files.filter((file) => !file.pending).length }} 个参与检测 ·
             {{ page.report?.errors?.length ? '存在配置问题' : 'JSON 语法与入站检查完成' }}
             <span v-if="page.report?.changed" class="pending">· 启动后有修改</span>
         </el-descriptions-item>
@@ -43,7 +43,16 @@
         </el-descriptions-item>
     </el-descriptions>
     <el-alert v-for="msg in page.report?.errors" :key="msg" type="warning" :title="msg" :closable="false" />
+    <div v-if="page.workspace?.single && group && !page.active" class="buttons">
+        <span class="hint wrap">当前只关联了一个文件，可检查 {{ group }} 下的全部配置。</span>
+        <el-button type="primary" link @click="$emit('directory')">切换到整个目录</el-button>
+    </div>
     <slot />
+    <FileList v-if="page.workspace" :workspace="page.workspace" :recent="recent" @edit="$emit('edit', $event)">
+        <span v-if="syncError" class="pending">同步失败，保留上次结果</span>
+        <span v-else-if="!page.workspace.single" class="hint">每 10 秒同步文件列表</span>
+        <el-button link type="primary" @click="$emit('refresh')">立即刷新</el-button>
+    </FileList>
     <h3>入站监听</h3>
     <el-table :data="page.report?.nodes || []" empty-text="未识别到入站，请检查配置文件或生成节点">
         <el-table-column label="节点 / 文件" min-width="208">
@@ -102,8 +111,12 @@
 <script setup lang="ts">
 import { useMediaQuery } from '@vueuse/core';
 import { networkLabel, endpoint, time, type Page, type Container } from './api';
-defineProps<{ page: Page; current?: Container }>();
-defineEmits<{ files: []; generate: []; gateway: []; edit: [file: string] }>();
+import { computed } from 'vue';
+import FileList from './file-list.vue';
+import { containingDirectory } from './directory';
+const props = defineProps<{ page: Page; current?: Container; recent?: string; syncError?: boolean }>();
+const group = computed(() => containingDirectory(props.current, props.page.binding.path));
+defineEmits<{ directory: []; refresh: []; files: []; generate: []; gateway: []; edit: [file: string] }>();
 const small = useMediaQuery('(max-width:720px)');
 const socketState: Record<string, string> = {
     unknown: '未检测',

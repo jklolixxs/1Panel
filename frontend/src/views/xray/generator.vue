@@ -223,7 +223,7 @@
                         下载文件
                     </el-button>
                     <el-button v-if="canSave" :loading="busy" :disabled="!validName || !!saveBlock" @click="save">
-                        另存到配置目录
+                        {{ workspace?.grouped ? '保存到宿主机目录' : '另存到配置目录' }}
                     </el-button>
                     <el-button v-if="canDraft" link type="primary" @click="inspectDraft">预检联动</el-button>
                     <el-button link @click="clear">清除预览</el-button>
@@ -233,7 +233,10 @@
                     {{
                         saveBlock ||
                         (canSave
-                            ? '保存到 ' + workspace?.hostPath + '，容器不会自动重启。'
+                            ? '保存到 ' +
+                              workspace?.hostPath +
+                              '。' +
+                              (workspace?.grouped ? directoryHint(workspace) : '容器不会自动重启。')
                             : '关联使用 -confdir 启动的 Docker 容器后可另存到配置目录。')
                     }}
                 </p>
@@ -283,6 +286,7 @@
 import { computed, reactive, ref, watch } from 'vue';
 import { MsgSuccess } from '@/utils/message';
 import { post, confirm, download, networkLabel, endpoint, type Page, type Generated, type Draft } from './api';
+import { directoryHint } from './directory';
 const props = defineProps<{ page: Page }>();
 const emit = defineEmits<{ saved: [name: string, token: string]; draft: [value: Draft]; clearDraft: [] }>();
 const plain = location.protocol === 'http:';
@@ -404,7 +408,11 @@ const validName = computed(
         outputName.value.endsWith('.' + protocol.value.ext),
 );
 const canSave = computed(
-    () => result.value?.target === 'Xray' && workspace.value && !workspace.value.single && props.page.report?.directory,
+    () =>
+        result.value?.target === 'Xray' &&
+        workspace.value &&
+        !workspace.value.single &&
+        (props.page.report?.directory || workspace.value.grouped),
 );
 const canDraft = computed(
     () =>
@@ -542,7 +550,16 @@ function inspectDraft() {
 async function save() {
     if (!result.value || !canSave.value || saveBlock.value || !validName.value || busy.value) return;
     const name = outputName.value;
-    if (!(await confirm('新增节点文件', '将新增 ' + name + '。已有文件不会覆盖，容器不会自动重启。', '保存文件')))
+    if (
+        !(await confirm(
+            '新增节点文件',
+            '将新增 ' +
+                name +
+                '。已有文件不会覆盖。' +
+                (workspace.value?.grouped ? directoryHint(workspace.value) : '容器不会自动重启。'),
+            '保存文件',
+        ))
+    )
         return;
     busy.value = true;
     try {

@@ -254,7 +254,7 @@ func (s Service) Handle(ctx context.Context, op string, r Request) (any, error) 
 	if op == "recover" {
 		return nil, s.recoverWeb(ctx, state, cfg)
 	}
-	if pendingWeb(state) && op != "overview" && op != "read" && op != "inspect" {
+	if pendingWeb(state) && op != "overview" && op != "read" && op != "inspect" && op != "files" {
 		return nil, errors.New("上次联动操作中断，请先在联动页恢复。")
 	}
 	switch op {
@@ -304,6 +304,8 @@ func (s Service) Handle(ctx context.Context, op string, r Request) (any, error) 
 		return nil, err
 	}
 	switch op {
+	case "files":
+		return w, nil
 	case "check", "saveFragment":
 		return s.fragment(ctx, state, w, r.Edit, op == "saveFragment")
 	case "read", "restore", "save":

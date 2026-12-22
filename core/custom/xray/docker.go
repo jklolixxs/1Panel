@@ -28,21 +28,22 @@ type Mount struct {
 	Type        string `json:"type"`
 }
 type Container struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Image   string   `json:"image"`
-	State   string   `json:"state"`
-	Network string   `json:"network"`
-	Kind    string   `json:"kind"`
-	Mounts  []Mount  `json:"mounts"`
-	Paths   []string `json:"paths"`
-	pid     int
-	started int64
-	binary  string
-	user    string
-	confdir string
-	format  string
-	complex bool
+	ID          string            `json:"id"`
+	Name        string            `json:"name"`
+	Image       string            `json:"image"`
+	State       string            `json:"state"`
+	Network     string            `json:"network"`
+	Kind        string            `json:"kind"`
+	Mounts      []Mount           `json:"mounts"`
+	Paths       []string          `json:"paths"`
+	Directories []ConfigDirectory `json:"directories,omitempty"`
+	pid         int
+	started     int64
+	binary      string
+	user        string
+	confdir     string
+	format      string
+	complex     bool
 }
 type portBinding struct{ HostIP, HostPort string }
 
@@ -57,6 +58,7 @@ type inspected struct {
 	NetworkSettings struct{ Ports map[string][]portBinding }
 	Config          struct {
 		Image, User, WorkingDir string
+		Env                     []string
 		Labels                  map[string]string
 	}
 	Mounts []Mount
@@ -160,6 +162,30 @@ func inspectContainer(d inspected) Container {
 				c.Paths = append(c.Paths, q)
 			}
 		}
+		// Xray also accepts a configuration directory from the environment.
+		// Only retain a directory backed by a visible Docker mount.
+		if c.confdir == "" {
+			var value string
+			for _, env := range d.Config.Env {
+				key, v, _ := strings.Cut(env, "=")
+				if key == "xray.location.confdir" {
+					value = v
+					break
+				}
+				if key == "XRAY_LOCATION_CONFDIR" {
+					value = v
+				}
+			}
+			q := path.Clean(value)
+			if absolute(q) && slices.ContainsFunc(d.Mounts, func(m Mount) bool {
+				return (m.Type == "bind" || m.Type == "volume") && absolute(m.Destination) && (within(q, m.Destination) || within(m.Destination, q))
+			}) {
+				c.confdir = q
+				if !slices.Contains(c.Paths, q) {
+					c.Paths = append([]string{q}, c.Paths...)
+				}
+			}
+		}
 	}
 	for _, m := range d.Mounts {
 		if (m.Type != "bind" && m.Type != "volume") || !absolute(m.Source) || !absolute(m.Destination) {
@@ -174,6 +200,9 @@ func inspectContainer(d inspected) Container {
 			continue
 		}
 		c.Mounts = append(c.Mounts, m)
+	}
+	if c.Kind == "xray" {
+		c.Directories = c.configDirectories(d.Mounts)
 	}
 	return c
 }

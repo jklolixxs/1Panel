@@ -136,10 +136,12 @@ type Binding struct {
 	Host bool   `json:"host"`
 }
 type File struct {
-	Name     string `json:"name"`
-	Size     int64  `json:"size"`
-	Modified int64  `json:"modified"`
-	Backup   bool   `json:"backup"`
+	Name          string `json:"name"`
+	Size          int64  `json:"size"`
+	Modified      int64  `json:"modified"`
+	Backup        bool   `json:"backup"`
+	Pending       bool   `json:"pending,omitempty"`
+	ContainerName string `json:"containerName,omitempty"`
 }
 type Workspace struct {
 	Binding
@@ -147,6 +149,9 @@ type Workspace struct {
 	ReadOnly   bool   `json:"readOnly"`
 	Single     bool   `json:"single"`
 	DirectBind bool   `json:"directBind"`
+	Grouped    bool   `json:"grouped,omitempty"`
+	Individual bool   `json:"individual,omitempty"`
+	group      *ConfigDirectory
 	Files      []File `json:"files"`
 	Token      string `json:"token"`
 	container  Container
@@ -163,8 +168,11 @@ func (w Workspace) backup(name string) string {
 	return hash([]byte(path.Join(w.folder(), name))) + ".bak"
 }
 func (w Workspace) allowed(name string) bool {
-	if !configName.MatchString(name) || len(name) > 240 {
+	if !configFilename(name) {
 		return false
+	}
+	if w.group != nil {
+		return w.group.members[name] != ""
 	}
 	if w.Single {
 		return name == path.Base(w.HostPath)
@@ -183,16 +191,34 @@ func mountToken(id, inner, outer string) string {
 }
 
 func workspace(c Container, b Binding, state *os.Root) (Workspace, error) {
-	m, inner, outer, err := c.resolve(b.Path, b.Host)
+	group, err := c.selectedDirectory(b)
 	if err != nil {
 		return Workspace{}, err
 	}
-	w := Workspace{Binding: Binding{ID: c.ID, Path: inner}, HostPath: outer, ReadOnly: !m.RW, Files: []File{}, container: c}
+	var m Mount
+	var inner, outer string
+	if group != nil {
+		inner, outer = group.Destination, group.Source
+		m.RW = !group.readOnly
+	} else {
+		m, inner, outer, err = c.resolve(b.Path, b.Host)
+		if err != nil {
+			return Workspace{}, err
+		}
+	}
+	w := Workspace{
+		Binding: Binding{ID: c.ID, Path: inner}, HostPath: outer, ReadOnly: !m.RW,
+		Files: []File{}, container: c, group: group,
+		Grouped: group != nil, Individual: group != nil && group.Individual,
+	}
 	st, err := os.Lstat(outer)
 	if err != nil || (!st.IsDir() && !regular(st)) {
 		return w, errFile
 	}
 	w.Single = !st.IsDir()
+	if w.Single && w.Grouped {
+		return w, errFile
+	}
 	w.DirectBind = w.Single && m.Destination == inner
 	dir, err := directory(w.folder())
 	if err != nil {
@@ -215,8 +241,13 @@ func workspace(c Container, b Binding, state *os.Root) (Workspace, error) {
 		}
 		slices.Sort(names)
 	}
+	managed := 0
 	for _, name := range names {
-		if !w.allowed(name) {
+		pending := w.Grouped && group.members[name] == ""
+		if pending && !configFilename(name) {
+			continue
+		}
+		if !pending && !w.allowed(name) {
 			ext := path.Ext(name)
 			if ext == ".json" || ext == ".jsonc" || c.format != "json" && slices.Contains([]string{".yaml", ".yml", ".toml"}, ext) {
 				w.incomplete = true
@@ -225,11 +256,33 @@ func workspace(c Container, b Binding, state *os.Root) (Workspace, error) {
 		}
 		info, err := dir.Lstat(name)
 		if err != nil || !regular(info) {
-			w.incomplete = true
+			if !pending {
+				w.incomplete = true
+			}
+			continue
+		}
+		f := File{Name: name, Size: info.Size(), Modified: info.ModTime().UnixMilli(), Pending: pending}
+		if pending {
+			// Only metadata is visible for files outside the selected inputs.
+			f.ContainerName = group.otherMounts[name]
+			w.Files = append(w.Files, f)
 			continue
 		}
 		_, err = state.Lstat(w.backup(name))
-		w.Files = append(w.Files, File{name, info.Size(), info.ModTime().UnixMilli(), err == nil})
+		f.Backup = err == nil
+		if w.Grouped {
+			managed++
+			if dst := path.Base(group.members[name]); dst != name {
+				f.ContainerName = dst
+			}
+		}
+		w.Files = append(w.Files, f)
+	}
+	if w.Grouped && managed != group.Count {
+		w.incomplete = true
+		if managed == 0 {
+			return w, errors.New("逐项挂载的配置文件均不可用，请核对目录和容器挂载。")
+		}
 	}
 	if w.Single && len(w.Files) == 0 {
 		return w, errors.New("请选择普通 .json 或 .jsonc 配置文件。")
@@ -259,7 +312,7 @@ func (w Workspace) file(state *os.Root, op string, e Edit) (any, error) {
 	}
 	defer dir.Close()
 	old, info, err := read(dir, e.Name)
-	create := op == "save" && e.Revision == "" && !w.Single
+	create := op == "save" && e.Revision == "" && !w.Single && !w.Grouped
 	if create && !errors.Is(err, fs.ErrNotExist) {
 		return nil, errors.New("该文件已存在，请换一个文件名或打开原文件编辑。")
 	}

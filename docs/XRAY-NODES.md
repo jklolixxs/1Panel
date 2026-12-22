@@ -4,12 +4,14 @@
 
 [操作手册](PERSONAL.md#打开独立分区) · [协议清单](../core/custom/xray/protocols.json) · [3x-ui 节点生成对照](../custom/xray-sync/README.md)
 
-本次验证使用临时域名、证书、客户端身份、配置目录和数据库。当前源码尚未发布。未连接用户的服务器、现有节点或公网网站，也未改动用户的 Docker、Compose 和证书。
+本次验证使用临时域名、证书、客户端身份、配置目录和数据库。目录同步测试对应 `v2.6.1-xray.3`，其余记录涵盖三页签版本的原有验证。
 
 ## 验证结果
 
 | 范围 | 验证方法及结果 |
 | --- | --- |
+| 目录同步 | 在隔离 Linux Docker 中逐项只读挂载 6 个 JSON 文件，按宿主机和容器目录检查，识别 2 个本地监听。新增文件显示「待挂载」，为第 7 个文件补上挂载并重建后确认第 3 个监听。切换为整目录挂载后，测试保存节点、外部创建 JSONC、改名、删除，清单数量依次为 7、8、9、9、8。 |
+| 文件列表 | Chromium 测试覆盖目录预选、路径切换、旧单文件关联、生成后立即显示新文件名、10 秒同步、切回页面更新、管理抽屉同步、请求失败后恢复和 390 像素宽度。 |
 | Docker 检测 | 识别 host 网络、容器内版本和 `run -confdir /etc/xray`。容器只读挂载，宿主机可写。核对按容器进程归属识别的监听、挂载路径和文件版本。对 Docker 发布端口另做模拟测试，覆盖无宿主机监听进程的端口转发 |
 | 单节点生成 | 14 种协议，65 组协议、传输与安全选项。11 类 Xray 目标逐项断言仅包含一条 `inbounds`。另测 Shadowsocks 各方法与多用户限制、4 种 XHTTP 模式、TCP 与 UDP 选择以及客户端身份隔离 |
 | 内核兼容 | 使用 26.10.21 和 26.11.9 的 Windows amd64 Xray，向 `run -test` 标准输入提交合成样例。排除独立服务和启用 VLESS Encryption 的组合。另在 Linux 26.11.9 容器实测分片与基础配置的内存合并、保存和重启 |
@@ -55,7 +57,7 @@
 ```sh
 (cd core && go test ./custom/xray -count=1 && go test ./router -run Xray -count=1)
 (cd agent && go test ./app/service -run Xray -count=1)
-(cd frontend && node --experimental-strip-types --test tests/xray-sites.test.mjs)
+(cd frontend && node --experimental-strip-types --test tests/xray-sites.test.mjs tests/xray-directory.test.mjs)
 (cd frontend && node node_modules/eslint/bin/eslint.js src/views/xray)
 (cd frontend && node node_modules/prettier/bin/prettier.cjs --check src/views/xray)
 ```

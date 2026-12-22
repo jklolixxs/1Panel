@@ -24,6 +24,9 @@ func (w Workspace) validationCopy(r report, fragment []byte) ([]byte, error) {
 	var outbound []json.RawMessage
 	var tags []string
 	for _, f := range w.Files {
+		if f.Pending {
+			continue
+		}
 		raw, _, err := read(dir, f.Name)
 		if err != nil || hash(raw) != r.files[f.Name] {
 			return nil, errChanged

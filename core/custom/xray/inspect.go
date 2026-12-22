@@ -271,7 +271,7 @@ func (r report) find(ref nodeRef, role string) (node, error) {
 }
 
 func (w Workspace) loadedDirectory() bool {
-	return !w.Single && !w.container.complex && !w.incomplete && w.container.confdir == w.Path && slices.Contains([]string{"", "auto", "json"}, w.container.format)
+	return !w.Single && !w.Grouped && !w.container.complex && !w.incomplete && w.container.confdir == w.Path && slices.Contains([]string{"", "auto", "json"}, w.container.format)
 }
 
 func (w Workspace) scan() report {
@@ -288,6 +288,9 @@ func (w Workspace) scan() report {
 	}
 	var bytes int64
 	for _, f := range w.Files {
+		if f.Pending {
+			continue
+		}
 		bytes += f.Size
 		if bytes > 32<<20 || len(r.Nodes) > 2048 {
 			r.Errors = append(r.Errors, "文件或入站过多，未完成检查。")
@@ -370,7 +373,10 @@ func (s Service) checkFragment(ctx context.Context, c Container, data []byte) er
 }
 
 func (s Service) fragment(ctx context.Context, stateRoot *os.Root, w Workspace, e Edit, save bool) (any, error) {
-	if e.Token != w.Token || !w.allowed(e.Name) {
+	// With per-file mounts the new fragment is staged on the host only.
+	// Never grant normal file operations or gateway access to its siblings.
+	stage := save && w.Grouped && !w.incomplete && configFilename(e.Name)
+	if e.Token != w.Token || (!stage && !w.allowed(e.Name)) {
 		return nil, errChanged
 	}
 	var data []byte
@@ -378,7 +384,7 @@ func (s Service) fragment(ctx context.Context, stateRoot *os.Root, w Workspace, 
 		if slices.ContainsFunc(w.Files, func(f File) bool { return f.Name == e.Name }) {
 			return nil, errors.New("该文件已存在，请更换文件名。")
 		}
-		if !w.loadedDirectory() || !strings.HasSuffix(e.Name, ".json") || e.Revision != "" {
+		if (!w.loadedDirectory() && !stage) || !strings.HasSuffix(e.Name, ".json") || e.Revision != "" {
 			return nil, errors.New("仅可向已确认的配置目录新增 JSON 分片，请核对容器启动参数。")
 		}
 		data = []byte(e.Content)
@@ -447,8 +453,23 @@ func (s Service) fragment(ctx context.Context, stateRoot *os.Root, w Workspace, 
 		}
 	}
 	again, err := workspace(w.container, w.Binding, stateRoot)
-	if err != nil || !again.loadedDirectory() || again.scan().Revision != r.Revision {
+	if err != nil || again.Token != w.Token || again.incomplete || (!again.loadedDirectory() && !(stage && again.Grouped)) || again.scan().Revision != r.Revision {
 		return nil, errChanged
+	}
+	if stage {
+		dir, err := directory(again.folder())
+		if err != nil {
+			return nil, err
+		}
+		defer dir.Close()
+		attr, err := newFileAttrs(w.container.user)
+		if err != nil {
+			return nil, err
+		}
+		if err = write(dir, e.Name, data, attr, true); err != nil {
+			return nil, err
+		}
+		return Document{Revision: hash(data)}, nil
 	}
 	if n.Role == "entry" {
 		if err := rememberEntry(stateRoot, w, e.Name, data); err != nil {

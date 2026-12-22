@@ -2,7 +2,7 @@
 
 基于 1Panel 社区版的非官方个人构建，适用于 Linux x86_64。保留官方 HTTP 和 SSL 逻辑。可关联已有 Docker Xray 容器，编辑、生成和导出配置，联动 OpenResty。
 
-[v2.6.1-xray.2](https://github.com/jklolixxs/1Panel/releases/tag/v2.6.1-xray.2) 的 Xray 页面分为「检测状态」「配置生成」「OpenResty 联动」。每次生成一个节点文件，支持按网站和别名批量选择回落目标。[操作手册](docs/PERSONAL.md#打开独立分区) · [验证记录](docs/XRAY-NODES.md)
+**v2.6.1-xray.3** 支持按目录管理 Xray 配置。同一目录下逐个挂载的文件也能一起检查。在「检测状态」查看 JSON 和 JSONC 文件名，保存节点后立即显示新文件。外部新增、改名和删除每 10 秒同步一次。[本版下载](https://github.com/jklolixxs/1Panel/releases/tag/v2.6.1-xray.3) · [操作手册](docs/PERSONAL.md#检测状态) · [验证记录](docs/XRAY-NODES.md)
 
 [最新 Release](https://github.com/jklolixxs/1Panel/releases/latest) · [安装、升级与回退手册](docs/PERSONAL.md) · [功能截图](docs/PERSONAL.md#打开独立分区) · [构建与验收](docs/XRAY-BUILD.md)
 
@@ -16,7 +16,7 @@ curl -fsSL --proto '=https' --proto-redir '=https' \
 
 **面板内更新** · 从 v2.6.1-xray.2 起，面板会从本仓库的 GitHub 最新正式版检查更新，显示完整的 `v主版本.次版本.补丁号-xray.构建号`。同步上游代码后，需要发布带签名清单的正式安装包，面板才会提示更新。
 
-**从旧版首次迁移** · 仅适用于本仓库 `v2.6.1-custom.1` 或 `v2.6.1-xray.1` 标准 systemd 安装。首个 Xray 版仍连接官方更新源。先备份，用下方脚本迁移一次，之后使用面板页脚的「更新」。升级后沿用原地址及 SSL 设置。末尾追加 `--check` 可只做预检。
+**脚本升级** · 支持本仓库 `v2.6.1-custom.1`、`v2.6.1-xray.1` 和 `v2.6.1-xray.2` 的标准 systemd 安装。首个 Xray 版本请用脚本迁移。`xray.2` 也可直接使用面板页脚的「更新」。请先备份，升级会短暂重启 Core 和 Agent。末尾追加 `--check` 可只做预检。
 
 ```bash
 curl -fsSL --proto '=https' --proto-redir '=https' \

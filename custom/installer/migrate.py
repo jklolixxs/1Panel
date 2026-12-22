@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""从旧自用版或首个 Xray 发行包迁移到支持面板内更新的版本。以 python3 -I 运行。"""
+"""从本仓库的旧发行包升级，保留原配置并支持回退。以 python3 -I 运行。"""
 import fcntl
 import hashlib
 import json
@@ -23,9 +23,15 @@ NAMES = ("1panel-core", "1panel-agent", "1pctl")
 LEGACY = "v2.6.1-custom.1"
 # v2.6.1-xray.1 used the stock version string. Identify both installed
 # executables by their signed release hashes before allowing migration.
-FIRST_XRAY = {
-    "1panel-core": "96d410046eaa127c03a4acf830d36f1eaf42c8c9a245b4462b7a8c89abbaf822",
-    "1panel-agent": "75868d99db6f3590a7312261310d06a6f93bc228738394cd9b959797d00100b0",
+XRAY_BUILDS = {
+    "v2.6.1": {
+        "1panel-core": "96d410046eaa127c03a4acf830d36f1eaf42c8c9a245b4462b7a8c89abbaf822",
+        "1panel-agent": "75868d99db6f3590a7312261310d06a6f93bc228738394cd9b959797d00100b0",
+    },
+    "v2.6.1-xray.2": {
+        "1panel-core": "c0e76a854b9f546c9d7947e97880f243e7b90c573ff9c6088ea2d63e263132e8",
+        "1panel-agent": "3d4469b1e49e24ebdb9cc4743075c0d03fa0b4757f52b7a70e9ea2a0be36f5d1",
+    },
 }
 ROW = "20261221-standalone-xray"
 os.environ["PATH"] = "/usr/sbin:/usr/bin:/sbin:/bin"
@@ -38,12 +44,12 @@ def require(condition, message):
 
 
 def check_source(version):
-    if version == "v2.6.1":
-        for name, digest in FIRST_XRAY.items():
+    if version in XRAY_BUILDS:
+        for name, digest in XRAY_BUILDS[version].items():
             require(hashlib.sha256((BIN / name).read_bytes()).hexdigest() == digest,
-                    "当前程序与 v2.6.1-xray.1 发行包不一致，已停止。")
+                    "当前程序与原 Xray 发行包不一致，已停止。")
         return "from-xray"
-    require(version == LEGACY, "仅支持 v2.6.1-custom.1 或 v2.6.1-xray.1。新版请使用面板内更新。")
+    require(version == LEGACY, "仅支持 v2.6.1-custom.1、v2.6.1-xray.1 或 v2.6.1-xray.2。新版请使用面板内更新。")
     origin = json.loads(Path("/usr/local/lib/1panel-custom/source.json").read_text())
     require(origin.get("version") == LEGACY and origin.get("commit") == "56a4e767f19e0af8820a719a936fa6aa5146f348",
             "当前程序与旧自用版发行记录不一致。")
@@ -166,8 +172,12 @@ def main():
         if marker == "from-custom":
             binding = root / "xray/binding.json"
             require(not binding.exists() or not json.loads(binding.read_bytes()).get("Active"), "回退前请先在面板解除 OpenResty 联动。")
-        target_ssl = preferences(src / "core.db")["SSL"]
-        target_version = LEGACY if marker == "from-custom" else "v2.6.1"
+        previous = preferences(src / "core.db")
+        target_ssl = previous["SSL"]
+        target_version = LEGACY
+        if marker == "from-xray":
+            target_version = previous["SystemVersion"]
+            require(target_version in XRAY_BUILDS, "无法识别备份中的版本。")
     else:
         marker = check_source(vals["ORIGINAL_VERSION"])
         keys = ("BASE_DIR", "ORIGINAL_PORT", "ORIGINAL_ENTRANCE", "ORIGINAL_USERNAME", "ORIGINAL_PASSWORD", "LANGUAGE", "PANEL_EDITION")
@@ -211,7 +221,7 @@ def main():
         ready(database, info["SSL"], 50)
         print("已重新启动切换前的版本。", file=sys.stderr)
         raise
-    print("已回退到旧版，请使用原 HTTPS 入口。" if undo else "迁移成功。请用原入口登录，侧栏可见 Xray。")
+    print("已回退到旧版，请使用原入口登录。" if undo else "迁移成功。请用原入口登录，侧栏可见 Xray。")
 
 
 if __name__ == "__main__":

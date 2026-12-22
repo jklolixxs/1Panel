@@ -31,6 +31,7 @@ type XrayRouter struct{}
 func (*XrayRouter) InitRouter(parent *gin.RouterGroup) {
 	g := parent.Group("xray").Use(middleware.SessionAuth(), middleware.PasswordExpired(), xrayAdmin)
 	g.GET("", xrayAction("overview"))
+	g.GET("/files", xrayAction("files"))
 	for _, op := range []string{"inspect", "bind", "unbind", "read", "save", "restore", "restart", "generate", "check", "saveFragment", "inventory", "preview", "prepare", "apply", "verify", "reviewRemoval", "recover", "handoff", "remove"} {
 		g.POST("/"+op, xrayAction(op))
 	}

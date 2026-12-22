@@ -14,7 +14,7 @@
             </div>
             <div v-else-if="!binding.id" class="hint">检测到多个 Xray 容器，请选择要管理的服务端。</div>
         </el-form-item>
-        <el-form-item label="配置文件或目录" required>
+        <el-form-item label="配置目录或单个文件" required>
             <el-radio-group v-model="binding.host" @change="translate">
                 <el-radio :value="false">容器内路径</el-radio>
                 <el-radio :value="true">宿主机路径</el-radio>
@@ -24,28 +24,40 @@
                 clearable
                 :placeholder="binding.host ? '/opt/proxy/xray' : '/etc/xray 或 /etc/xray/config.json'"
             />
-            <div class="hint">可手动输入绝对路径，或选择下方的挂载。目录会列出其中的 JSON 和 JSONC 文件。</div>
+            <div class="hint">输入绝对路径或选择下方目录。检查时会列出目录下的 JSON 和 JSONC 文件。</div>
         </el-form-item>
-        <el-table v-if="selected?.mounts.length" :data="selected.mounts" class="mounts" size="small">
-            <el-table-column label="宿主机路径" min-width="165">
-                <template #default="{ row }">
-                    <span class="wrap">{{ row.source }}</span>
-                </template>
-            </el-table-column>
-            <el-table-column label="容器内路径" min-width="140">
-                <template #default="{ row }">
-                    <span class="wrap">{{ row.destination }}</span>
-                </template>
-            </el-table-column>
-            <el-table-column label="权限" width="60">
-                <template #default="{ row }">{{ row.rw ? '读写' : '只读' }}</template>
-            </el-table-column>
-            <el-table-column width="58" fixed="right">
-                <template #default="{ row }">
-                    <el-button link type="primary" @click="useMount(row)">选择</el-button>
-                </template>
-            </el-table-column>
-        </el-table>
+        <div v-for="dir in selected?.directories" :key="dir.destination" class="dir-choice">
+            <div>
+                <strong class="wrap">{{ dir.source }} → {{ dir.destination }}</strong>
+                <div class="hint">
+                    {{ dir.individual ? '逐个挂载' : '启动参数指定' }} · {{ dir.count }} 个文件参与检测
+                </div>
+            </div>
+            <el-button type="primary" link @click="selectDirectory(dir)">检查整个目录</el-button>
+        </div>
+        <details v-if="selected?.mounts.length" :open="!selected.directories?.length" class="mounts">
+            <summary>查看挂载明细（{{ selected.mounts.length }}）</summary>
+            <el-table :data="selected.mounts" size="small">
+                <el-table-column label="宿主机路径" min-width="165">
+                    <template #default="{ row }">
+                        <span class="wrap">{{ row.source }}</span>
+                    </template>
+                </el-table-column>
+                <el-table-column label="容器内路径" min-width="140">
+                    <template #default="{ row }">
+                        <span class="wrap">{{ row.destination }}</span>
+                    </template>
+                </el-table-column>
+                <el-table-column label="权限" width="60">
+                    <template #default="{ row }">{{ row.rw ? '读写' : '只读' }}</template>
+                </el-table-column>
+                <el-table-column width="58" fixed="right">
+                    <template #default="{ row }">
+                        <el-button link type="primary" @click="useMount(row)">选择</el-button>
+                    </template>
+                </el-table-column>
+            </el-table>
+        </details>
         <div v-if="result" class="binding-preview">
             <el-alert
                 :closable="false"
@@ -53,12 +65,12 @@
                 show-icon
                 :title="'已识别 ' + result.files.length + ' 个配置文件'"
             />
-            <div class="hint wrap">{{ result.hostPath }} → {{ result.path }}</div>
+            <div v-if="!result.grouped" class="hint wrap">{{ result.hostPath }} → {{ result.path }}</div>
             <div v-if="page.active && page.binding.id !== result.id" class="hint">
                 仅在原容器已移除、挂载路径和联动入站未变时，可保留现有联动。重新关联后请核对本机 443。
             </div>
             <div v-if="result.directBind" class="hint">这是单文件挂载。保存后需重启容器以重新挂载文件。</div>
-            <div class="hint wrap">{{ result.files.map((f) => f.name).join('、') }}</div>
+            <FileList :workspace="result" preview />
         </div>
         <div class="buttons">
             <el-button
@@ -81,7 +93,9 @@
 <script setup lang="ts">
 import { computed, reactive, ref, watch } from 'vue';
 import { MsgSuccess } from '@/utils/message';
-import { post, confirm, stateName, type Binding, type Page, type Workspace } from './api';
+import FileList from './file-list.vue';
+import { preferredPath, translatedPath, containingDirectory } from './directory';
+import { post, confirm, stateName, type Binding, type Page, type Workspace, type ConfigDirectory } from './api';
 const props = defineProps<{ page: Page }>();
 const emit = defineEmits<{ cancel: []; done: [] }>();
 const candidates = computed(() => props.page.containers.filter((c) => c.kind === 'xray'));
@@ -98,25 +112,28 @@ watch(
 );
 function choose() {
     binding.host = false;
-    binding.path = selected.value?.paths[0] || selected.value?.mounts[0]?.destination || '';
+    binding.path = preferredPath(selected.value);
 }
 function useMount(row: { source: string; destination: string }) {
     const p =
-        selected.value?.paths.find((value) => value === row.destination || value.startsWith(row.destination + '/')) ||
-        row.destination;
+        selected.value?.paths.find(
+            (v) => v === row.destination || (v.startsWith(row.destination + '/') && !/\.jsonc?$/.test(v)),
+        ) || row.destination;
     binding.path = binding.host ? row.source + p.slice(row.destination.length) : p;
+}
+function selectDirectory(dir: ConfigDirectory) {
+    binding.path = binding.host ? dir.source : dir.destination;
+    inspect();
 }
 if (!selected.value) {
     binding.id = candidates.value.length === 1 ? candidates.value[0].id : '';
     choose();
+} else if (props.page.workspace?.single && !props.page.active) {
+    const dir = containingDirectory(selected.value, binding.path);
+    if (dir) binding.path = dir;
 }
 function translate() {
-    const from = binding.host ? 'destination' : 'source',
-        to = binding.host ? 'source' : 'destination';
-    const m = selected.value?.mounts
-        .filter((it) => binding.path === it[from] || binding.path.startsWith(it[from] + '/'))
-        .sort((a, b) => b[from].length - a[from].length)[0];
-    binding.path = m ? m[to] + binding.path.slice(m[from].length) : '';
+    binding.path = translatedPath(selected.value, binding.path, binding.host);
 }
 async function inspect() {
     if (busy.value || !binding.id || !binding.path) return;
@@ -160,7 +177,24 @@ async function unbind() {
     max-width: 760px;
 }
 .mounts {
-    margin-bottom: 18px;
+    margin: 14px 0 18px;
+}
+summary {
+    cursor: pointer;
+    color: var(--el-color-primary);
+    font-size: 13px;
+    margin-bottom: 10px;
+}
+.dir-choice {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    flex-wrap: wrap;
+    padding: 12px 14px;
+    background: var(--el-fill-color-light);
+    border-radius: 4px;
+    margin-bottom: 10px;
 }
 .binding-preview {
     margin-bottom: 18px;

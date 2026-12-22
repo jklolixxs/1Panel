@@ -49,13 +49,23 @@
                                 <Status
                                     :page="page"
                                     :current="current"
+                                    :recent="created?.name"
+                                    :sync-error="syncError"
+                                    @directory="change"
+                                    @refresh="reload()"
                                     @files="filesVisible = true"
                                     @generate="tab = 'generate'"
                                     @gateway="tab = 'web'"
                                     @edit="open"
                                 >
                                     <div class="buttons suggestion" v-if="created && created.token === workspace.token">
-                                        <span class="hint wrap">已创建 {{ created.name }}，容器尚未重启。</span>
+                                        <span class="hint wrap">
+                                            已创建 {{ created.name }}，{{
+                                                workspace.grouped
+                                                    ? '已保存到宿主机，尚未加入容器配置。'
+                                                    : '容器尚未重启。'
+                                            }}
+                                        </span>
                                         <el-button type="primary" link v-if="createdCanLink" @click="linkGenerated">
                                             用此文件联动 OpenResty
                                         </el-button>
@@ -101,7 +111,9 @@
             <template v-if="workspace">
                 <p class="wrap hint">宿主机路径 {{ workspace.hostPath }}</p>
                 <div class="buttons toolbar">
-                    <el-button v-if="!workspace.single" type="primary" @click="create">新建配置</el-button>
+                    <el-button v-if="!workspace.single && !workspace.grouped" type="primary" @click="create">
+                        新建配置
+                    </el-button>
                     <el-button
                         :type="workspace.single ? 'primary' : 'default'"
                         @click="
@@ -111,12 +123,19 @@
                     >
                         生成配置
                     </el-button>
-                    <span class="hint">直接编辑宿主机文件。保存后请单独确认重启。</span>
+                    <el-button @click="reload()">刷新文件</el-button>
+                    <span v-if="syncError" class="hint">同步失败，保留上次结果。</span>
+                    <span class="hint">
+                        {{
+                            workspace.grouped ? directoryHint(workspace) : '直接编辑宿主机文件。保存后请单独确认重启。'
+                        }}
+                    </span>
                 </div>
                 <el-table :data="workspace.files" empty-text="未找到配置文件，可新建文件或更换路径" row-key="name">
                     <el-table-column label="文件名" min-width="232">
                         <template #default="{ row }">
-                            <el-button type="primary" link class="file-name" @click="open(row)">
+                            <span class="wrap" v-if="row.pending">{{ row.name }}</span>
+                            <el-button v-else type="primary" link class="file-name" @click="open(row)">
                                 {{ row.name }}
                             </el-button>
                         </template>
@@ -134,9 +153,10 @@
                     </el-table-column>
                     <el-table-column label="操作" fixed="right" width="206">
                         <template #default="{ row }">
-                            <el-button type="primary" link @click="open(row)">编辑</el-button>
+                            <el-tag v-if="row.pending" type="warning">{{ pendingLabel(workspace, row) }}</el-tag>
+                            <el-button v-else type="primary" link @click="open(row)">编辑</el-button>
                             <el-button
-                                v-if="current?.state === 'running' && !offlineFiles.has(row.name)"
+                                v-if="!row.pending && current?.state === 'running' && !offlineFiles.has(row.name)"
                                 link
                                 type="primary"
                                 :loading="checking === row.name"
@@ -151,7 +171,7 @@
                         </template>
                     </el-table-column>
                 </el-table>
-                <p v-if="workspace.directBind" class="hint">
+                <p v-if="workspace.directBind || workspace.individual" class="hint">
                     单文件挂载在容器重启后重新加载。若仍为旧版本，请通过原 Compose 项目重新创建容器。
                 </p>
             </template>
@@ -200,7 +220,8 @@
     </div>
 </template>
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, onActivated, onDeactivated, reactive, ref, watch } from 'vue';
+import { changedFiles, directoryHint, pendingLabel } from './directory';
 import { onBeforeRouteLeave } from 'vue-router';
 import { Refresh } from '@element-plus/icons-vue';
 import Status from './status.vue';
@@ -210,6 +231,7 @@ import {
     confirm,
     download,
     overview,
+    listFiles,
     post,
     stateName,
     time,
@@ -280,7 +302,72 @@ const reset = () => {
     Object.assign(edit, { name: '', content: '', revision: '', token: '' });
     original.value = '';
 };
+const syncError = ref(false);
+let timer: ReturnType<typeof setInterval> | undefined;
+let syncing = false;
+let refreshId = 0;
+const canSync = () =>
+    timer !== undefined &&
+    !document.hidden &&
+    (tab.value === 'files' || filesVisible.value) &&
+    !loading.value &&
+    !binding.value &&
+    !editing.value &&
+    !saving.value &&
+    !restarting.value &&
+    !checking.value &&
+    workspace.value &&
+    !workspace.value.single;
+async function syncFiles() {
+    if (syncing || !canSync()) return;
+    const snapshot = workspace.value;
+    const id = refreshId;
+    const valid = () => id === refreshId && canSync() && snapshot === workspace.value;
+    syncing = true;
+    try {
+        const fresh = (await listFiles()).data;
+        if (!valid() || !snapshot) return;
+        if (changedFiles(snapshot, fresh)) {
+            const next = (await overview(true)).data;
+            if (!valid()) return;
+            if (next.inventoryError && page.value?.inventory) next.inventory = page.value.inventory;
+            page.value = next;
+            if (
+                created.value &&
+                (next.workspace?.token !== created.value.token ||
+                    !next.workspace.files.some((f) => f.name === created.value?.name))
+            )
+                created.value = undefined;
+            error.value = '';
+        }
+        syncError.value = false;
+    } catch {
+        if (valid()) syncError.value = true;
+    } finally {
+        syncing = false;
+    }
+}
+function startSync() {
+    if (timer !== undefined) return;
+    timer = setInterval(syncFiles, 10000);
+    document.addEventListener('visibilitychange', syncFiles);
+    window.addEventListener('focus', syncFiles);
+    syncFiles();
+}
+function stopSync() {
+    if (timer !== undefined) clearInterval(timer);
+    timer = undefined;
+    refreshId++;
+    document.removeEventListener('visibilitychange', syncFiles);
+    window.removeEventListener('focus', syncFiles);
+}
+watch([tab, editing, binding, filesVisible], () => {
+    if (!loading.value) syncFiles();
+});
+onActivated(startSync);
+onDeactivated(stopSync);
 async function reload() {
+    refreshId++;
     loading.value = true;
     gatewayFile.value = '';
     created.value = undefined;
@@ -288,6 +375,7 @@ async function reload() {
         const fresh = (await overview()).data;
         if (fresh.inventoryError && page.value?.inventory) fresh.inventory = page.value.inventory;
         page.value = fresh;
+        syncError.value = false;
         error.value = '';
         version.value++;
     } catch {
@@ -402,7 +490,8 @@ async function save() {
         await post('save', { edit });
         MsgSuccess('配置文件已保存，容器未重启');
         editing.value = false;
-        await reload();
+        if (!edit.revision) await generated(edit.name, edit.token);
+        else await reload();
     } finally {
         saving.value = false;
     }
@@ -422,8 +511,12 @@ onBeforeRouteLeave(mayLeave);
 onMounted(() => {
     window.addEventListener('beforeunload', protect);
     reload();
+    startSync();
 });
-onBeforeUnmount(() => window.removeEventListener('beforeunload', protect));
+onBeforeUnmount(() => {
+    stopSync();
+    window.removeEventListener('beforeunload', protect);
+});
 </script>
 <style scoped>
 .heading {
