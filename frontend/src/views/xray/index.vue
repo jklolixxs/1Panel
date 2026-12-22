@@ -2,22 +2,28 @@
     <div class="xray" v-loading="loading">
         <LayoutContent title="Xray">
             <template #leftToolBar>
-                <strong class="heading">Xray</strong>
-                <template v-if="current">
-                    <el-tag :type="current.state === 'running' ? 'success' : 'info'">
-                        {{ stateName(current.state) }}
-                    </el-tag>
-                    <span class="wrap">{{ current.name }}</span>
-                    <span class="muted wrap">{{ current.image }}</span>
-                </template>
-                <el-tag v-else type="info">未关联</el-tag>
+                <div class="buttons">
+                    <strong class="heading">Xray</strong>
+                    <template v-if="current">
+                        <el-tag :type="current.state === 'running' ? 'success' : 'info'">
+                            {{ stateName(current.state) }}
+                        </el-tag>
+                        <span class="wrap">{{ current.name }}</span>
+                        <span class="muted wrap">{{ current.image }}</span>
+                    </template>
+                    <el-tag v-else type="info">未关联</el-tag>
+                </div>
             </template>
             <template #rightToolBar>
-                <el-button v-if="page?.workspace" @click="change">{{ binding ? '返回配置' : '更换关联' }}</el-button>
-                <el-button v-if="current && page?.workspace && !binding" :loading="restarting" @click="restart">
-                    重启容器
-                </el-button>
-                <el-button :icon="Refresh" circle aria-label="刷新状态" title="刷新状态" @click="reload" />
+                <div class="buttons">
+                    <el-button v-if="page?.workspace" @click="change">
+                        {{ binding ? '返回状态' : '更换关联' }}
+                    </el-button>
+                    <el-button v-if="current && page?.workspace && !binding" :loading="restarting" @click="restart">
+                        重启容器
+                    </el-button>
+                    <el-button :icon="Refresh" circle aria-label="刷新状态" title="刷新状态" @click="reload()" />
+                </div>
             </template>
             <template #main>
                 <el-alert
@@ -28,95 +34,62 @@
                     show-icon
                 />
                 <el-tabs v-model="tab">
-                    <el-tab-pane label="配置文件" name="files">
+                    <el-tab-pane label="检测状态" name="files">
                         <template v-if="page">
                             <template v-if="binding || !workspace">
                                 <h3>关联已有 Docker 容器</h3>
+                                <p class="hint">
+                                    使用你自己部署的 Xray。面板不会安装或升级内核。未关联也可以
+                                    <el-button type="primary" link @click="tab = 'generate'">生成并下载配置</el-button>
+                                    。
+                                </p>
                                 <Bind :key="version" :page="page" @cancel="binding = false" @done="bound" />
                             </template>
                             <template v-else>
-                                <div class="path-strip">
-                                    <div>
-                                        <span class="muted">宿主机</span>
-                                        <code>{{ workspace.hostPath }}</code>
-                                    </div>
-                                    <el-icon aria-hidden="true"><Right /></el-icon>
-                                    <div>
-                                        <span class="muted">容器内</span>
-                                        <code>{{ workspace.path }}</code>
-                                        <el-tag size="small" type="info">
-                                            {{ workspace.readOnly ? '只读挂载' : '读写挂载' }}
-                                        </el-tag>
-                                    </div>
-                                </div>
-                                <div class="buttons toolbar">
-                                    <el-button v-if="!workspace.single" type="primary" @click="create">
-                                        新建配置
-                                    </el-button>
-                                    <el-button
-                                        :type="workspace.single ? 'primary' : 'default'"
-                                        @click="tab = 'generate'"
-                                    >
-                                        生成配置
-                                    </el-button>
-                                    <span class="hint">直接编辑宿主机文件。保存后请单独确认重启。</span>
-                                </div>
-                                <div class="buttons suggestion" v-if="created && created.token === workspace.token">
-                                    <span class="hint wrap">已创建 {{ created.name }}，容器尚未重启。</span>
-                                    <el-button type="primary" link @click="linkGenerated">
-                                        用此文件联动 OpenResty
-                                    </el-button>
-                                    <el-button link @click="created = undefined">关闭</el-button>
-                                </div>
-                                <el-table
-                                    :data="workspace.files"
-                                    empty-text="未找到配置文件，可新建文件或更换路径"
-                                    row-key="name"
+                                <Status
+                                    :page="page"
+                                    :current="current"
+                                    @files="filesVisible = true"
+                                    @generate="tab = 'generate'"
+                                    @gateway="tab = 'web'"
+                                    @edit="open"
                                 >
-                                    <el-table-column label="文件名" min-width="232">
-                                        <template #default="{ row }">
-                                            <el-button type="primary" link class="file-name" @click="open(row)">
-                                                {{ row.name }}
-                                            </el-button>
-                                        </template>
-                                    </el-table-column>
-                                    <el-table-column label="大小" min-width="94">
-                                        <template #default="{ row }">
-                                            {{
-                                                row.size < 1024 ? row.size + ' B' : (row.size / 1024).toFixed(1) + ' KB'
-                                            }}
-                                        </template>
-                                    </el-table-column>
-                                    <el-table-column label="最后修改" min-width="176">
-                                        <template #default="{ row }">{{ time(row.modified) }}</template>
-                                    </el-table-column>
-                                    <el-table-column label="备份" width="96">
-                                        <template #default="{ row }">{{ row.backup ? '可恢复' : '—' }}</template>
-                                    </el-table-column>
-                                    <el-table-column label="操作" fixed="right" width="140">
-                                        <template #default="{ row }">
-                                            <el-button type="primary" link @click="open(row)">编辑</el-button>
-                                            <el-button type="primary" v-if="row.backup" link @click="open(row, true)">
-                                                恢复上一版
-                                            </el-button>
-                                        </template>
-                                    </el-table-column>
-                                </el-table>
-                                <p v-if="workspace.directBind" class="hint">
-                                    单文件挂载在容器重启后重新加载。若仍为旧版本，请通过原 Compose 项目重新创建容器。
-                                </p>
+                                    <div class="buttons suggestion" v-if="created && created.token === workspace.token">
+                                        <span class="hint wrap">已创建 {{ created.name }}，容器尚未重启。</span>
+                                        <el-button type="primary" link v-if="createdCanLink" @click="linkGenerated">
+                                            用此文件联动 OpenResty
+                                        </el-button>
+                                        <el-button link @click="created = undefined">关闭</el-button>
+                                    </div>
+                                </Status>
                             </template>
                         </template>
                     </el-tab-pane>
                     <el-tab-pane label="配置生成" name="generate" lazy>
-                        <Generator :workspace="workspace" @saved="generated" />
+                        <Generator
+                            v-if="page"
+                            :page="page"
+                            @saved="generated"
+                            @draft="previewDraft"
+                            @clear-draft="draft = undefined"
+                        />
                     </el-tab-pane>
                     <el-tab-pane label="OpenResty 联动" name="web" lazy>
                         <Gateway
                             v-if="page"
-                            :key="version"
+                            :key="
+                                [
+                                    workspace?.token,
+                                    page.active?.revision,
+                                    !!page.active?.handoff,
+                                    selectionVersion,
+                                ].join('/')
+                            "
                             :page="page"
                             :preset="gatewayFile"
+                            :draft="draft"
+                            :visible="tab === 'web'"
+                            @generate="tab = 'generate'"
                             @reload="reload"
                             @files="tab = 'files'"
                         />
@@ -124,6 +97,65 @@
                 </el-tabs>
             </template>
         </LayoutContent>
+        <el-drawer v-model="filesVisible" title="配置文件管理" size="min(960px,100%)" destroy-on-close>
+            <template v-if="workspace">
+                <p class="wrap hint">宿主机路径 {{ workspace.hostPath }}</p>
+                <div class="buttons toolbar">
+                    <el-button v-if="!workspace.single" type="primary" @click="create">新建配置</el-button>
+                    <el-button
+                        :type="workspace.single ? 'primary' : 'default'"
+                        @click="
+                            filesVisible = false;
+                            tab = 'generate';
+                        "
+                    >
+                        生成配置
+                    </el-button>
+                    <span class="hint">直接编辑宿主机文件。保存后请单独确认重启。</span>
+                </div>
+                <el-table :data="workspace.files" empty-text="未找到配置文件，可新建文件或更换路径" row-key="name">
+                    <el-table-column label="文件名" min-width="232">
+                        <template #default="{ row }">
+                            <el-button type="primary" link class="file-name" @click="open(row)">
+                                {{ row.name }}
+                            </el-button>
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="大小" min-width="94">
+                        <template #default="{ row }">
+                            {{ row.size < 1024 ? row.size + ' B' : (row.size / 1024).toFixed(1) + ' KB' }}
+                        </template>
+                    </el-table-column>
+                    <el-table-column label="最后修改" min-width="176">
+                        <template #default="{ row }">{{ time(row.modified) }}</template>
+                    </el-table-column>
+                    <el-table-column label="备份" width="96">
+                        <template #default="{ row }">{{ row.backup ? '可恢复' : '—' }}</template>
+                    </el-table-column>
+                    <el-table-column label="操作" fixed="right" width="206">
+                        <template #default="{ row }">
+                            <el-button type="primary" link @click="open(row)">编辑</el-button>
+                            <el-button
+                                v-if="current?.state === 'running' && !offlineFiles.has(row.name)"
+                                link
+                                type="primary"
+                                :loading="checking === row.name"
+                                :disabled="!!checking"
+                                @click="checkFile(row.name)"
+                            >
+                                {{ verifiedFile(row) ? '校验通过' : '校验' }}
+                            </el-button>
+                            <el-button type="primary" v-if="row.backup" link @click="open(row, true)">
+                                恢复上一版
+                            </el-button>
+                        </template>
+                    </el-table-column>
+                </el-table>
+                <p v-if="workspace.directBind" class="hint">
+                    单文件挂载在容器重启后重新加载。若仍为旧版本，请通过原 Compose 项目重新创建容器。
+                </p>
+            </template>
+        </el-drawer>
         <el-drawer
             v-model="editing"
             :title="edit.revision ? '编辑配置' : '新建配置'"
@@ -170,17 +202,66 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { onBeforeRouteLeave } from 'vue-router';
-import { Refresh, Right } from '@element-plus/icons-vue';
+import { Refresh } from '@element-plus/icons-vue';
+import Status from './status.vue';
 import CodemirrorPro from '@/components/codemirror-pro/index.vue';
 import { MsgSuccess } from '@/utils/message';
-import { confirm, download, overview, post, stateName, time, type Page, type ConfigFile, type Document } from './api';
+import {
+    confirm,
+    download,
+    overview,
+    post,
+    stateName,
+    time,
+    type Draft,
+    type Page,
+    type ConfigFile,
+    type Document,
+} from './api';
 import Bind from './bind.vue';
 import Generator from './generator.vue';
 import Gateway from './gateway.vue';
 
 const tab = ref('files');
+const filesVisible = ref(false);
+const checking = ref('');
+const checked = ref<Record<string, string>>({});
+const checkedKey = (file: ConfigFile) =>
+    [workspace.value?.token, page.value?.report?.revision, file.modified].join('/');
+const verifiedFile = (file: ConfigFile) => checked.value[file.name] === checkedKey(file);
+const draft = ref<Draft>();
+const offlineFiles = computed(() => {
+    const seen = new Set<string>(),
+        skipped = new Set<string>();
+    for (const n of page.value?.report?.nodes || []) {
+        if (n.offline || seen.has(n.file)) skipped.add(n.file);
+        seen.add(n.file);
+    }
+    return skipped;
+});
+const createdCanLink = computed(() => page.value?.report?.nodes.some((n) => n.file === created.value?.name && n.role));
+function previewDraft(value: Draft) {
+    draft.value = value;
+    gatewayFile.value = '';
+    selectionVersion.value++;
+    tab.value = 'web';
+}
+async function checkFile(name: string) {
+    if (!workspace.value || checking.value) return;
+    checking.value = name;
+    try {
+        await post('check', { edit: { token: workspace.value.token, name } });
+        const file = workspace.value?.files.find((item) => item.name === name);
+        if (file) checked.value[name] = checkedKey(file);
+        MsgSuccess(name + ' 已通过容器内核单文件校验');
+    } finally {
+        checking.value = '';
+    }
+}
+
 const page = ref<Page>();
 const version = ref(0);
+const selectionVersion = ref(0);
 const created = ref<{ token: string; name: string }>();
 const gatewayFile = ref('');
 const error = ref('');
@@ -204,12 +285,14 @@ async function reload() {
     gatewayFile.value = '';
     created.value = undefined;
     try {
-        page.value = (await overview()).data;
+        const fresh = (await overview()).data;
+        if (fresh.inventoryError && page.value?.inventory) fresh.inventory = page.value.inventory;
+        page.value = fresh;
         error.value = '';
         version.value++;
     } catch {
         error.value = '无法加载 Xray 信息，请核对管理员权限和当前节点。';
-        page.value = undefined;
+        if (page.value) page.value.inventoryError = true;
     } finally {
         loading.value = false;
     }
@@ -223,6 +306,7 @@ async function bound() {
     await reload();
 }
 async function generated(name: string, token: string) {
+    draft.value = undefined;
     tab.value = 'files';
     await bound();
     if (workspace.value?.token === token && workspace.value.files.some((f) => f.name === name)) {
@@ -233,35 +317,40 @@ function linkGenerated() {
     if (!created.value || created.value.token !== workspace.value?.token) return;
     gatewayFile.value = created.value.name;
     created.value = undefined;
-    version.value++;
+    selectionVersion.value++;
     tab.value = 'web';
 }
 async function restart() {
     if (!current.value || !workspace.value || restarting.value) return;
     const revision = workspace.value.token;
+    const snapshot = page.value?.report?.revision;
     if (
         !(await confirm(
             '重启 Xray 容器',
             '将重启 ' +
                 current.value.name +
-                ' 并加载启动命令所指定的全部配置。现有连接会中断，请先确认各文件的端口和入站标签没有冲突。',
+                ' 并加载启动命令所指定的全部配置。现有连接会中断，请先确认各文件的端口和入站标签没有冲突。' +
+                (page.value?.newEntry
+                    ? '若容器未保持运行，将撤回未被修改的新增入口 ' + page.value.newEntry + ' 并保留备份。'
+                    : '') +
+                (page.value?.active?.hosts?.length ? '重启后还会核对已联动的网站入口。' : ''),
             '确认重启',
         ))
     )
         return;
     restarting.value = true;
     try {
-        await post('restart', { revision });
+        await post('restart', { revision, snapshot });
         MsgSuccess('容器已重启，当前状态为运行中');
     } finally {
         restarting.value = false;
         await reload();
     }
 }
-async function open(file: ConfigFile, restore = false) {
+async function open(file: ConfigFile | string, restore = false) {
     if (!workspace.value || loading.value) return;
     const token = workspace.value.token;
-    const name = file.name;
+    const name = typeof file === 'string' ? file : file.name;
     if (
         restore &&
         !(await confirm(
@@ -355,9 +444,7 @@ code {
     overflow-wrap: anywhere;
     white-space: normal;
 }
-.xray :deep(.buttons),
-.path-strip,
-.path-strip > div {
+.xray :deep(.buttons) {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
@@ -376,18 +463,6 @@ code {
     font-size: 15px;
     font-weight: 600;
     margin: 10px 0 22px;
-}
-.path-strip {
-    background: var(--el-fill-color-lighter);
-    padding: 14px 16px;
-    gap: 18px;
-    border-radius: 4px;
-}
-.path-strip > div {
-    min-width: 0;
-}
-.path-strip code {
-    font-size: 13px;
 }
 .toolbar {
     margin: 18px 0;
@@ -415,14 +490,6 @@ code {
 @media (max-width: 650px) {
     .xray :deep(.pair) {
         grid-template-columns: 1fr;
-    }
-    .path-strip {
-        align-items: flex-start;
-        flex-direction: column;
-        gap: 8px;
-    }
-    .path-strip > .el-icon {
-        display: none;
     }
     .xray :deep(.el-tabs__item) {
         padding: 0 9px;

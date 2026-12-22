@@ -1,5 +1,7 @@
 # 构建与验收记录
 
+> 下文保留首次发布的 `v2.6.1-xray.1` 验收结果。当前源码已经改为三个页签，单节点生成、多网站联动及上游对照的验证见[新版记录](XRAY-NODES.md)。
+
 本次面板以 [官方 v2.6.1](https://github.com/1Panel-dev/1Panel/tree/6a889e606473884bf3e8f9730584147d9a67efb6) 为基线。源码使用上游 GPLv3 许可证。包名中的 xray.1 用于区分个人构建，面板版本仍为 v2.6.1。[下载对应的安装包、源码包、补丁与签名](https://github.com/jklolixxs/1Panel/releases/tag/v2.6.1-xray.1)。
 
 ## 范围核对

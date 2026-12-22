@@ -54,6 +54,9 @@
                 :title="'已识别 ' + result.files.length + ' 个配置文件'"
             />
             <div class="hint wrap">{{ result.hostPath }} → {{ result.path }}</div>
+            <div v-if="page.active && page.binding.id !== result.id" class="hint">
+                仅在原容器已移除、挂载路径和联动入站未变时，可保留现有联动。重新关联后请核对本机 443。
+            </div>
             <div v-if="result.directBind" class="hint">这是单文件挂载。保存后需重启容器以重新挂载文件。</div>
             <div class="hint wrap">{{ result.files.map((f) => f.name).join('、') }}</div>
         </div>
@@ -129,7 +132,7 @@ async function save() {
     if (!result.value || busy.value) return;
     busy.value = true;
     try {
-        await post('bind', { binding, revision: result.value.token });
+        await post('bind', { binding, revision: result.value.token, snapshot: props.page.active?.revision });
         MsgSuccess('已关联 Xray 容器');
         emit('done');
     } finally {

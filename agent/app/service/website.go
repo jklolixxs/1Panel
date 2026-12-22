@@ -269,6 +269,7 @@ func (w WebsiteService) PageWebsite(req request.WebsiteSearch) (int64, []respons
 		return 0, nil, err
 	}
 	certificates := make(map[uint]*x509.Certificate)
+	links, _ := readXraySites(global.CONF.Base.InstallDir)
 	for _, web := range websites {
 		var (
 			appName      string
@@ -298,6 +299,7 @@ func (w WebsiteService) PageWebsite(req request.WebsiteSearch) (int64, []respons
 			certificates[web.WebsiteSSLID] = cert
 		}
 		siteDTO := response.WebsiteRes{
+			XrayWarning:       links.warning(web.ID),
 			SSLDomainMismatch: websiteCertificateDomainMismatch(web, cert),
 			ID:                web.ID,
 			CreatedAt:         web.CreatedAt,
@@ -868,6 +870,8 @@ func (w WebsiteService) GetWebsite(id uint) (response.WebsiteDTO, error) {
 		return res, err
 	}
 	res.Website = website
+	links, _ := readXraySites(global.CONF.Base.InstallDir)
+	res.XrayWarning = links.warning(id)
 	res.ErrorLogPath = GetSitePath(website, SiteErrorLog)
 	res.AccessLogPath = GetSitePath(website, SiteAccessLog)
 	res.SitePath = GetSitePath(website, SiteDir)
@@ -917,6 +921,9 @@ func (w WebsiteService) GetWebsite(id uint) (response.WebsiteDTO, error) {
 }
 
 func (w WebsiteService) DeleteWebsite(req request.WebsiteDelete) error {
+	if err := protectXraySite(req.ID, 0); err != nil {
+		return err
+	}
 	website, err := websiteRepo.GetFirst(repo.WithByID(req.ID))
 	if err != nil {
 		return err

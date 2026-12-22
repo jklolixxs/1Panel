@@ -2,6 +2,7 @@ import { CommonModel, ReqPage } from '.';
 
 export namespace Website {
     export interface Website extends CommonModel {
+        xrayWarning?: string;
         sslDomainMismatch?: boolean;
         primaryDomain: string;
         type: string;
@@ -55,6 +56,7 @@ export namespace Website {
     }
 
     export interface WebsiteRes extends CommonModel {
+        xrayWarning?: string;
         sslDomainMismatch: boolean;
         protocol: string;
         primaryDomain: string;

@@ -16,6 +16,11 @@ import (
 )
 
 func (w WebsiteService) BatchOpWebsite(req request.BatchWebsiteOp) error {
+	if req.Operate == constant.StopWeb || req.Operate == "delete" {
+		if err := protectXraySites(req.IDs, 0); err != nil {
+			return err
+		}
+	}
 	if req.Operate == "clearProxyCache" {
 		opTask, err := task.NewTaskWithOps(i18n.GetMsgByKey("ProxyCacheClear"), task.TaskBatch, task.TaskScopeWebsite, req.TaskID, 0)
 		if err != nil {

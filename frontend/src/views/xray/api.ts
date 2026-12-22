@@ -22,44 +22,140 @@ export type Workspace = Binding & {
     files: ConfigFile[];
 };
 export type Document = { content: string; revision: string };
-export type Link = {
-    token: string;
-    vision: string;
-    xhttp: string;
-    domain: string;
-    webID: string;
-    confDir: string;
-    certID?: number;
-    siteID: number;
+export type NodeRef = { file: string; tag: string };
+export type Inbound = NodeRef & {
+    listen: string;
+    port: number;
+    protocol: string;
+    network: string;
+    security: string;
+    transport: string;
+    role: 'entry' | 'web' | '';
+    reason?: string;
+    names?: string[];
+    host?: string;
+    path?: string;
+    mode?: string;
+    webPort?: number;
+    xver?: number;
+    offline?: boolean;
+    state: 'unknown' | 'listening' | 'occupied' | 'missing';
 };
+export type HostBinding = { domain: string; websiteID: number; siteID: number; certID: number; routes: NodeRef[] };
+export type Link = { token: string; entry: NodeRef; webID: string; confDir: string; domains: HostBinding[] };
+export type Host = { domain: string; origin: number; https: boolean; until: number; routes: Inbound[] };
+export type Removal = { release: boolean; lines: string[]; conflict: string; confirmation: string };
+export type HostCheck = { domain: string; status: number; error?: string };
 export type Active = Link & {
+    prepared?: boolean;
+    handoff?: boolean;
+    verified?: number;
+    checks?: HostCheck[];
+    origin?: number;
     revision: string;
     webVersion: string;
     upstream: string;
     hostDir: string;
-    origin: number;
-    fingerprint: string;
-    until: number;
-    mapping: { domain: string; frontPort: number; webPort: number; xhttpPort: number; proxyVersion: number };
+    mapping: { webPort: number; frontPort: number; proxyVersion: number };
+    hosts?: Host[];
+    applied?: number;
+    suspended?: string[];
+    vision?: string;
+    xhttp?: string;
+    domain?: string;
+    siteID?: number;
+    certID?: number;
 };
-export type Preview = { confirmation: string; preview: Active & { config: string; conflict?: string } };
+export type Preview = {
+    confirmation: string;
+    preview: Active & {
+        config: string;
+        conflict?: string;
+        canPrepare?: boolean;
+        affected: string[];
+        warnings: string[];
+    };
+};
+export type Website = {
+    id: number;
+    primaryDomain: string;
+    type: string;
+    status: string;
+    protocol: string;
+    httpConfig: string;
+    certID: number;
+};
+export type Domain = { id: number; websiteID: number; domain: string; port: number; ssl: boolean };
+export type Certificate = {
+    id: number;
+    domain: string;
+    until: number;
+    start: number;
+    names: string[];
+    fingerprint: string;
+};
+export type Inventory = {
+    sites: Domain[];
+    websites: Website[];
+    certificates: Certificate[];
+    httpPort: number;
+    httpsPort: number;
+};
+export type Protocol = {
+    id: string;
+    label: string;
+    target: string;
+    ext: string;
+    networks: { network: string; security: string[] }[];
+};
 export type Page = {
+    newEntry?: string;
+    recovery?: boolean;
     containers: Container[];
     warning: string;
     linkWarning: string;
     binding: Binding;
     workspace?: Workspace;
     active?: Active;
-    inventory: {
-        sites: { id: number; domain: string; port: number }[];
-        certificates: { id: number; domain: string; until: number }[];
+    inventory: Inventory;
+    inventoryError: boolean;
+    protocols: Protocol[];
+    defaults: {
+        methods: string[];
+        xhttpMode: string;
+        xhttpModes: string[];
+        kcpMTU: number;
+        tunMTU: number;
+        ssMethod: string;
+        ssNetwork: string;
+        tunnelNetwork: string;
+    };
+    report?: {
+        time: number;
+        version: string;
+        started: number;
+        nodes: Inbound[];
+        errors: string[];
+        changed: boolean;
+        directory: boolean;
+        revision: string;
     };
 };
-export type Generated = {
-    content: string;
-    publicKey: string;
-    clients: { name: string; vision: string; xhttp: string }[];
-};
+export type Generated = { content: string; filename: string; target: string; publicKey?: string; encryption?: string };
+export type Draft = { content: string; tag: string; domain: string; webPort: number };
+export const endpoint = (ip: string, port: number) => (ip.includes(':') ? '[' + ip + ']:' + port : ip + ':' + port);
+export const networkLabel = (key: string) =>
+    ({
+        raw: 'RAW / TCP',
+        ws: 'WebSocket',
+        xhttp: 'XHTTP',
+        grpc: 'gRPC',
+        httpupgrade: 'HTTPUpgrade',
+        kcp: 'mKCP',
+        xdrive: 'XDRIVE',
+        hysteria: 'Hysteria 2',
+        masque: 'MASQUE',
+    })[key] || key;
 const api = '/core/xray';
 export const overview = () => http.get<Page>(api, {}, { timeout: 40000 });
 export const post = async <T = void>(op: string, data: object) =>
@@ -76,7 +172,9 @@ export const confirm = async (title: string, content: string, label: string) =>
 export const time = (t: number) => new Date(t).toLocaleString('zh-CN', { hour12: false });
 export function download(content: string, filename: string) {
     const a = document.createElement('a');
-    a.href = URL.createObjectURL(new Blob([content], { type: 'application/json' }));
+    a.href = URL.createObjectURL(
+        new Blob([content], { type: filename.endsWith('.json') ? 'application/json' : 'text/plain' }),
+    );
     a.download = filename;
     a.click();
     setTimeout(() => URL.revokeObjectURL(a.href), 1500);

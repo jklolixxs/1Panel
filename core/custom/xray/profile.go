@@ -3,6 +3,7 @@ package xray
 import (
 	"crypto/ecdh"
 	"crypto/rand"
+	_ "embed"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -17,253 +18,317 @@ import (
 	"github.com/google/uuid"
 )
 
-type GenerateRequest struct {
-	Domain    string   `json:"domain"`
-	FrontPort int      `json:"frontPort"`
-	WebPort   int      `json:"webPort"`
-	XHTTPPort int      `json:"xhttpPort"`
-	Path      string   `json:"path"`
-	Public    bool     `json:"public"`
-	Fragment  bool     `json:"fragment"`
-	Clients   []string `json:"clients"`
+type object = map[string]any
+
+// Shared with the Vue form. The server always rechecks the combination.
+//
+//go:embed protocols.json
+var protocolsJSON []byte
+
+//go:embed defaults.json
+var defaultsJSON []byte
+
+type nodeDefaults struct {
+	XHTTPMode     string   `json:"xhttpMode"`
+	XHTTPModes    []string `json:"xhttpModes"`
+	KCPMTU        int      `json:"kcpMTU"`
+	TunMTU        int      `json:"tunMTU"`
+	SSMethod      string   `json:"ssMethod"`
+	SSNetwork     string   `json:"ssNetwork"`
+	TunnelNetwork string   `json:"tunnelNetwork"`
+	Methods       []string `json:"methods"`
 }
 
-type ClientConfig struct {
-	Name   string `json:"name"`
-	Vision string `json:"vision"`
-	XHTTP  string `json:"xhttp"`
+var defaults = func() nodeDefaults {
+	var d nodeDefaults
+	if err := json.Unmarshal(defaultsJSON, &d); err != nil {
+		panic(err)
+	}
+	return d
+}()
+
+type Protocol struct {
+	ID       string      `json:"id"`
+	Label    string      `json:"label"`
+	Target   string      `json:"target"`
+	Ext      string      `json:"ext"`
+	Networks []Transport `json:"networks"`
+}
+
+type Transport struct {
+	Network  string   `json:"network"`
+	Security []string `json:"security"`
+}
+
+var protocols = func() []Protocol {
+	var list []Protocol
+	if err := json.Unmarshal(protocolsJSON, &list); err != nil {
+		panic(err)
+	}
+	return list
+}()
+
+type Identity struct {
+	Name    string `json:"name"`
+	Value   string `json:"value"` // UUID, password or a peer's public key
+	Address string `json:"address"`
+}
+
+type GenerateRequest struct {
+	Protocol       string     `json:"protocol"`
+	Tag            string     `json:"tag"`
+	Listen         string     `json:"listen"`
+	Port           int        `json:"port"`
+	Clients        []Identity `json:"clients"`
+	Network        string     `json:"network"`
+	Security       string     `json:"security"`
+	Vision         bool       `json:"vision"`
+	Encryption     bool       `json:"encryption"`
+	Domain         string     `json:"domain"`
+	Target         string     `json:"target"`
+	TargetPort     int        `json:"targetPort"`
+	Xver           int        `json:"xver"`
+	Path           string     `json:"path"`
+	Mode           string     `json:"mode"`
+	Certificate    string     `json:"certificate"`
+	Key            string     `json:"key"`
+	Method         string     `json:"method"`
+	AllowedNetwork string     `json:"allowedNetwork"`
+	UDP            bool       `json:"udp"`
+	Address        string     `json:"address"`
+	MTU            int        `json:"mtu"`
+	Device         string     `json:"device"`
+	Folder         string     `json:"folder"`
 }
 
 type Generated struct {
-	Clients   []ClientConfig `json:"clients"`
-	Content   string         `json:"content"`
-	PublicKey string         `json:"publicKey"`
+	Content    string `json:"content"`
+	Filename   string `json:"filename"`
+	Target     string `json:"target"`
+	PublicKey  string `json:"publicKey,omitempty"`
+	Encryption string `json:"encryption,omitempty"`
 }
 
 var (
-	hostname   = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
-	route      = regexp.MustCompile(`^/[a-zA-Z0-9_-]+([./][a-zA-Z0-9_-]+)*$`)
-	clientName = regexp.MustCompile(`^[a-zA-Z0-9_.@+-]{1,48}$`)
+	hostname    = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+	route       = regexp.MustCompile(`^/[a-zA-Z0-9_-]+([./][a-zA-Z0-9_-]+)*$`)
+	clientName  = regexp.MustCompile(`^[a-zA-Z0-9_.@+-]{1,48}$`)
+	nodeTag     = regexp.MustCompile(`^[\p{L}\p{N}_-][\p{L}\p{N}_.-]{0,63}$`)
+	serviceName = regexp.MustCompile(`^[a-zA-Z0-9_-]+([.][a-zA-Z0-9_-]+)*$`)
+	deviceName  = regexp.MustCompile(`^[a-zA-Z0-9_-]{1,15}$`)
 )
 
-func (r GenerateRequest) validate(panelPort int) error {
-	if len(r.Domain) > 253 || !hostname.MatchString(r.Domain) || net.ParseIP(r.Domain) != nil {
-		return errors.New("请填写业务域名，不含协议、端口或路径。")
-	}
-	if len(r.Path) > 160 || !route.MatchString(r.Path) {
-		return errors.New("XHTTP 路径应以 / 开头，仅包含字母、数字、点、下划线、短横线和路径分隔符。")
-	}
-	seen := map[int]bool{panelPort: true}
-	for i, n := range []int{r.FrontPort, r.WebPort, r.XHTTPPort} {
-		if seen[n] || n > 65535 || (n < 1024 && !(i == 0 && n == 443)) {
-			return errors.New("入口可用 443 或高端口，内部端口须在 1024 到 65535 之间，端口不能重复或占用管理端口。")
-		}
-		seen[n] = true
-	}
-	return nil
+func domainOK(h string) bool {
+	return len(h) <= 253 && hostname.MatchString(h) && net.ParseIP(h) == nil
 }
 
-func Generate(r GenerateRequest, panelPort int) (Generated, error) {
-	r.Domain = strings.ToLower(strings.TrimSpace(r.Domain))
-	if r.Path == "" {
-		r.Path = "/" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	} else {
-		r.Path = strings.TrimSuffix(r.Path, "/")
-	}
-	if err := r.validate(panelPort); err != nil {
-		return Generated{}, err
-	}
-	if len(r.Clients) == 0 || len(r.Clients) > 100 {
-		return Generated{}, errors.New("请添加 1 到 100 个客户端。")
-	}
-	priv, err := ecdh.X25519().GenerateKey(rand.Reader)
-	if err != nil {
-		return Generated{}, errors.New("无法生成密钥。")
-	}
-	sid := make([]byte, 8)
-	rand.Read(sid)
-	key := base64.RawURLEncoding.EncodeToString
-	publicKey := key(priv.PublicKey().Bytes())
-	var clients []ClientConfig
-	var vision, xhttp []object
-	for i, name := range r.Clients {
-		if !clientName.MatchString(name) || slices.Contains(r.Clients[:i], name) {
-			return Generated{}, errors.New("客户端名称须唯一，限 48 个英文字符、数字或 _ . @ + -。")
-		}
-		vID, xID := uuid.NewString(), uuid.NewString()
-		clients = append(clients, ClientConfig{
-			Name:   name,
-			Vision: clientJSON(r, vID, publicKey, hex.EncodeToString(sid)),
-			XHTTP:  clientJSON(r, xID, "", ""),
-		})
-		vision = append(vision, object{"email": name + "-vision", "id": vID, "flow": "xtls-rprx-vision"})
-		xhttp = append(xhttp, object{"email": name + "-xhttp", "id": xID})
-	}
-	listen := "127.0.0.1"
-	if r.Public {
-		listen = "0.0.0.0"
-	}
-	result := object{"inbounds": []object{
-		{"tag": "vision", "listen": listen, "port": r.FrontPort, "protocol": "vless",
-			"settings": object{"clients": vision, "decryption": "none"},
-			"streamSettings": object{"network": "raw", "security": "reality",
-				"realitySettings": object{"target": fmt.Sprintf("127.0.0.1:%d", r.WebPort), "xver": 1, "serverNames": []string{r.Domain}, "privateKey": key(priv.Bytes()), "shortIds": []string{hex.EncodeToString(sid)}}}},
-		{"tag": "xhttp", "listen": "127.0.0.1", "port": r.XHTTPPort, "protocol": "vless",
-			"settings": object{"clients": xhttp, "decryption": "none"},
-			"streamSettings": object{"network": "xhttp", "security": "none",
-				"sockopt":       object{"trustedXForwardedFor": []string{"X-Forwarded-For"}},
-				"xhttpSettings": object{"host": r.Domain, "path": r.Path, "mode": "auto"}}},
-	}}
-	if !r.Fragment {
-		result["log"] = object{"access": "none", "loglevel": "warning"}
-		result["outbounds"] = []object{{"tag": "direct", "protocol": "freedom", "settings": object{
-			"finalRules": []object{{"action": "block", "ip": []string{"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4", "240.0.0.0/4", "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8"}}},
-		}}}
-	}
-	data, err := json.MarshalIndent(result, "", "  ")
-	return Generated{Content: string(data) + "\n", PublicKey: publicKey, Clients: clients}, err
-}
+func portOK(n int) bool { return n > 0 && n <= 65535 }
 
-type object = map[string]any
-
-// Client files contain one identity, never the server private key or other users.
-func clientJSON(r GenerateRequest, id, publicKey, shortID string) string {
-	user := object{"id": id, "encryption": "none"}
-	var stream object
-	if publicKey != "" {
-		user["flow"] = "xtls-rprx-vision"
-		stream = object{"network": "raw", "security": "reality", "realitySettings": object{
-			"serverName": r.Domain, "fingerprint": "chrome", "password": publicKey, "shortId": shortID,
-		}}
-	} else {
-		stream = object{"network": "xhttp", "security": "tls", "xhttpSettings": object{"host": r.Domain, "path": r.Path, "mode": "auto"},
-			"tlsSettings": object{"serverName": r.Domain, "alpn": []string{"h2"}}}
-	}
-	address := r.Domain
-	if !r.Public {
-		address = "127.0.0.1"
-	}
-	doc := object{
-		"log":       object{"loglevel": "warning", "access": "none"},
-		"inbounds":  []object{{"listen": "127.0.0.1", "port": 10808, "protocol": "socks", "settings": object{"auth": "noauth"}}},
-		"outbounds": []object{{"protocol": "vless", "settings": object{"vnext": []object{{"address": address, "port": r.FrontPort, "users": []object{user}}}}, "streamSettings": stream}},
-	}
-	data, _ := json.MarshalIndent(doc, "", "  ")
-	return string(data) + "\n"
-}
-
-// Decode routing fields only. Credentials and unrelated sections never enter
-// an OpenResty preview or a saved binding.
-type inbound struct {
-	Protocol, Listen string
-	Port             json.RawMessage
-	StreamSettings   struct {
-		Security, Network string
-		RealitySettings   struct {
-			Target, Dest string
-			ServerNames  []string
-			Xver         int
-		}
-		XHTTPSettings, SplitHTTPSettings *xhttpOptions
-		Sockopt                          struct{ TrustedXForwardedFor []string }
-	}
-}
-
-type xhttpOptions struct{ Host, Path, Mode string }
-
-func pick(data []byte, kind string) (inbound, error) {
-	doc, err := jsonObject(data)
-	if err != nil {
-		return inbound{}, err
-	}
-	var config struct{ Inbounds []json.RawMessage }
-	if json.Unmarshal(doc, &config) != nil {
-		return inbound{}, errFormat
-	}
-	var hits []inbound
-	for _, raw := range config.Inbounds {
-		var i inbound
-		if json.Unmarshal(raw, &i) != nil || i.Protocol != "vless" {
+func (r GenerateRequest) validate(panelPort int) (Protocol, error) {
+	var spec Protocol
+	for _, p := range protocols {
+		if r.Protocol != p.ID {
 			continue
 		}
-		s := i.StreamSettings
-		if kind == "REALITY" && s.Security == "reality" || kind == "XHTTP" && (s.Network == "xhttp" || s.Network == "splithttp") {
-			hits = append(hits, i)
+		for _, n := range p.Networks {
+			if n.Network == r.Network && slices.Contains(n.Security, r.Security) {
+				spec = p
+			}
 		}
 	}
-	if len(hits) != 1 {
-		return inbound{}, fmt.Errorf("所选配置需包含一个 VLESS %s 入站，当前识别到 %d 个。", kind, len(hits))
+	if spec.ID == "" {
+		return spec, errors.New("请选择兼容的协议、传输和安全方式。旧版双入站请求请刷新页面后重试。")
 	}
-	return hits[0], nil
+	if !nodeTag.MatchString(r.Tag) {
+		return spec, errors.New("节点标签限 1 至 64 个字母、数字、汉字、点、短横线或下划线，不能以点开头。")
+	}
+	if r.Protocol != "tun" {
+		if !portOK(r.Port) || r.Port == panelPort {
+			return spec, errors.New("监听端口无效或与面板端口冲突。")
+		}
+		if r.Protocol != "amneziawg" && net.ParseIP(r.Listen) == nil {
+			return spec, errors.New("请填写监听 IP 地址。")
+		}
+	}
+	if r.Domain != "" && !domainOK(r.Domain) {
+		return spec, errors.New("请输入有效域名，不含协议、端口或路径。")
+	}
+	if r.Encryption && r.Protocol != "vless" || r.Network == "xdrive" && !r.Encryption {
+		return spec, errors.New("VLESS Encryption 仅用于 VLESS，XDRIVE 必须启用此选项。")
+	}
+	if r.Vision && (r.Protocol != "vless" || r.Network == "xdrive" || !r.Encryption && (r.Network != "raw" || r.Security == "none")) {
+		return spec, errors.New("当前协议或传输组合不支持 Vision。")
+	}
+	if r.AllowedNetwork != "" && (r.Protocol != "tunnel" && r.Protocol != "shadowsocks" || !slices.Contains([]string{"tcp", "udp", "tcp,udp"}, r.AllowedNetwork)) {
+		return spec, errors.New("请选择受支持的监听协议。")
+	}
+	if r.Protocol == "shadowsocks" && r.networks() == "udp" && (r.Security != "none" || r.Network != "raw") {
+		return spec, errors.New("单独启用 UDP 时请使用 RAW 传输并关闭 TLS 和 REALITY。")
+	}
+	if r.Security == "reality" {
+		if r.Domain == "" || r.Xver < 0 || r.Xver > 2 || r.Protocol == "shadowsocks" && r.networks() != "tcp" {
+			return spec, errors.New("REALITY 需指定域名和有效 PROXY 版本，Shadowsocks 仅支持 TCP。")
+		}
+	}
+	if r.Security == "reality" || r.Protocol == "tunnel" {
+		if !portOK(r.TargetPort) || (net.ParseIP(r.Target) == nil && !domainOK(r.Target)) {
+			return spec, errors.New("请填写有效的目标地址和端口。")
+		}
+		if ip := net.ParseIP(r.Target); ip != nil && (ip.IsLoopback() || ip.IsUnspecified() || ip.Equal(net.ParseIP(r.Listen))) && (r.TargetPort == r.Port || r.TargetPort == panelPort) {
+			return spec, errors.New("本机目标端口不能使用监听端口或管理端口。")
+		}
+	}
+	if r.Security == "tls" && (!absolute(r.Certificate) || !absolute(r.Key) || r.Certificate == r.Key) {
+		return spec, errors.New("请填写服务容器内证书和私钥的不同绝对路径。")
+	}
+	if r.Protocol != "tunnel" && r.Protocol != "tun" && (len(r.Clients) == 0 || len(r.Clients) > 100) {
+		return spec, errors.New("请添加 1 到 100 个客户端。")
+	}
+	names, values := map[string]bool{}, map[string]bool{}
+	for _, c := range r.Clients {
+		name := strings.ToLower(c.Name)
+		if !clientName.MatchString(c.Name) || names[name] {
+			return spec, errors.New("客户端名称须唯一，限 48 个英文字母、数字或 _ . @ + -。")
+		}
+		names[name] = true
+		if c.Value != "" {
+			value := c.Value
+			if r.Protocol == "vless" || r.Protocol == "vmess" || r.Protocol == "tuic" {
+				value = strings.ToLower(value)
+				if id, err := uuid.Parse(value); err != nil || id.String() != value || id == uuid.Nil {
+					return spec, errors.New("请填写标准 UUID 或留空自动生成。")
+				}
+			}
+			if len(value) > 256 || strings.ContainsAny(value, "\x00\r\n") || values[value] {
+				return spec, errors.New("客户端凭据无效或重复。")
+			}
+			values[value] = true
+		}
+	}
+	return spec, nil
 }
 
-func port(raw json.RawMessage) int {
-	n, _ := strconv.Atoi(strings.Trim(string(raw), `"`))
-	return n
-}
-
-type Mapping struct {
-	Domain       string `json:"domain"`
-	FrontPort    int    `json:"frontPort"`
-	WebPort      int    `json:"webPort"`
-	XHTTPPort    int    `json:"xhttpPort"`
-	ProxyVersion int    `json:"proxyVersion"`
-	Path         string `json:"-"`
-	Mode         string `json:"-"`
-	ForwardIP    bool   `json:"-"`
-}
-
-func mapping(v, x []byte, domain string, panelPort int) (Mapping, error) {
-	var m Mapping
-	vision, err := pick(v, "REALITY")
+func randomBytes(n int) []byte { b := make([]byte, n); rand.Read(b); return b }
+func randomPassword() string   { return base64.RawURLEncoding.EncodeToString(randomBytes(24)) }
+func keyPair(enc *base64.Encoding) (string, string, error) {
+	k, err := ecdh.X25519().GenerateKey(rand.Reader)
 	if err != nil {
-		return m, err
+		return "", "", errors.New("无法生成密钥。")
 	}
-	xhttp, err := pick(x, "XHTTP")
+	return enc.EncodeToString(k.Bytes()), enc.EncodeToString(k.PublicKey().Bytes()), nil
+}
+
+func (r GenerateRequest) stream(g *Generated) (object, error) {
+	s := object{"network": r.Network, "security": r.Security}
+	switch r.Security {
+	case "reality":
+		secret, pub, err := keyPair(base64.RawURLEncoding)
+		if err != nil {
+			return nil, err
+		}
+		g.PublicKey = pub
+		s["realitySettings"] = object{"target": net.JoinHostPort(r.Target, strconv.Itoa(r.TargetPort)), "xver": r.Xver, "serverNames": []string{r.Domain}, "privateKey": secret, "shortIds": []string{hex.EncodeToString(randomBytes(8))}}
+	case "tls":
+		tls := object{"certificates": []object{{"certificateFile": r.Certificate, "keyFile": r.Key}}}
+		if r.Domain != "" {
+			tls["serverName"] = r.Domain
+		}
+		if r.Protocol == "hysteria" || r.Protocol == "masque" {
+			tls["alpn"] = []string{"h3"}
+		}
+		s["tlsSettings"] = tls
+	}
+	switch r.Network {
+	case "xhttp", "ws", "httpupgrade":
+		if r.Path == "" {
+			r.Path = "/" + hex.EncodeToString(randomBytes(12))
+		}
+		if len(r.Path) > 160 || !route.MatchString(strings.TrimSuffix(r.Path, "/")) && r.Path != "/" {
+			return nil, errors.New("请输入以 / 开头的有效路径。")
+		}
+		settings := object{"path": r.Path}
+		if r.Domain != "" {
+			settings["host"] = r.Domain
+		}
+		if r.Network == "xhttp" {
+			if r.Mode == "" {
+				r.Mode = defaults.XHTTPMode
+			}
+			if !slices.Contains(defaults.XHTTPModes, r.Mode) {
+				return nil, errors.New("XHTTP 模式无效。")
+			}
+			settings["mode"] = r.Mode
+			if r.Listen == "127.0.0.1" && r.Security == "none" {
+				s["sockopt"] = object{"trustedXForwardedFor": []string{"X-Forwarded-For"}}
+			}
+		}
+		s[r.Network+"Settings"] = settings
+	case "grpc":
+		if len(r.Path) > 128 || !serviceName.MatchString(r.Path) {
+			return nil, errors.New("请填写 gRPC 服务名称，不含斜杠。")
+		}
+		s["grpcSettings"] = object{"serviceName": r.Path}
+	case "kcp":
+		s["kcpSettings"] = object{"mtu": defaults.KCPMTU}
+	case "hysteria":
+		s["hysteriaSettings"] = object{"version": 2}
+	case "masque":
+		if r.Path != "" && !route.MatchString(r.Path) {
+			return nil, errors.New("MASQUE 路径无效。")
+		}
+		s["masqueSettings"] = object{"host": r.Domain, "path": r.Path}
+	case "xdrive":
+		if !absolute(r.Folder) {
+			return nil, errors.New("请输入 XDRIVE 本地共享目录的绝对路径。")
+		}
+		s["xdriveSettings"] = object{"service": "local", "remoteFolder": r.Folder}
+	}
+	return s, nil
+}
+
+// Generate has no filesystem or Docker dependency. Each generated file represents
+// one listener. Client identities are scoped to that listener.
+func Generate(r GenerateRequest, panelPort int) (Generated, error) {
+	r.Domain = strings.ToLower(strings.TrimSpace(r.Domain))
+	r.Target = strings.ToLower(strings.TrimSpace(r.Target))
+	if r.Security == "" {
+		r.Security = "none"
+	}
+	if r.Listen == "" {
+		r.Listen = "127.0.0.1"
+	}
+	spec, err := r.validate(panelPort)
 	if err != nil {
-		return m, err
+		return Generated{}, err
 	}
-	r := vision.StreamSettings.RealitySettings
-	target := r.Target
-	if target == "" {
-		target = r.Dest
+	g := Generated{Target: spec.Target, Filename: fmt.Sprintf("%s.%s", r.Tag, spec.Ext)}
+	if spec.Target != "Xray" {
+		return r.external(g)
 	}
-	host, p, err := net.SplitHostPort(target)
-	if err != nil || host != "127.0.0.1" || r.Xver < 0 || r.Xver > 2 {
-		return m, errors.New("REALITY 的 target 或 dest 须指向 127.0.0.1 的高端口，xver 支持 0、1 或 2。")
+	settings, err := r.settings(&g)
+	if err != nil {
+		return Generated{}, err
 	}
-	s := xhttp.StreamSettings
-	if xhttp.Listen != "127.0.0.1" || (s.Security != "" && s.Security != "none") {
-		return m, errors.New("XHTTP 需在 127.0.0.1 回环地址使用明文传输。")
+	in := object{"protocol": r.Protocol, "tag": r.Tag, "settings": settings}
+	if r.Protocol != "tun" {
+		in["listen"] = r.Listen
+		in["port"] = r.Port
 	}
-	options := s.XHTTPSettings
-	if options == nil {
-		options = s.SplitHTTPSettings
+	if r.Network != "" {
+		stream, err := r.stream(&g)
+		if err != nil {
+			return Generated{}, err
+		}
+		in["streamSettings"] = stream
 	}
-	if options == nil {
-		return m, errors.New("所选 XHTTP 入站缺少路径配置。")
+	return g.withJSON(object{"inbounds": []object{in}})
+}
+
+func (g Generated) withJSON(v object) (Generated, error) {
+	data, err := json.MarshalIndent(v, "", "  ")
+	if err != nil {
+		return Generated{}, err
 	}
-	h := strings.ToLower(options.Host)
-	domain = strings.ToLower(strings.TrimSpace(domain))
-	if domain == "" {
-		domain = h
-	}
-	if domain == "" && len(r.ServerNames) == 1 {
-		domain = strings.ToLower(r.ServerNames[0])
-	}
-	if (h != "" && h != domain) || !slices.ContainsFunc(r.ServerNames, func(n string) bool { return strings.EqualFold(n, domain) }) {
-		return m, errors.New("业务域名需要同时匹配 REALITY 的 serverNames 和 XHTTP 的 host。")
-	}
-	web, _ := strconv.Atoi(p)
-	// Xray uses a trailing slash for session IDs and ignores the URL query
-	// when matching a request. The gateway only needs the path component.
-	prefix, _, _ := strings.Cut(options.Path, "?")
-	prefix = strings.TrimSuffix(prefix, "/")
-	if prefix != "" && !strings.HasPrefix(prefix, "/") {
-		prefix = "/" + prefix
-	}
-	m = Mapping{Domain: domain, FrontPort: port(vision.Port), WebPort: web,
-		XHTTPPort: port(xhttp.Port), ProxyVersion: r.Xver, Path: prefix, Mode: options.Mode,
-		ForwardIP: len(s.Sockopt.TrustedXForwardedFor) > 0}
-	return m, (GenerateRequest{Domain: domain, FrontPort: m.FrontPort, WebPort: web, XHTTPPort: m.XHTTPPort, Path: m.Path}).validate(panelPort)
+	g.Content = string(data) + "\n"
+	return g, nil
 }

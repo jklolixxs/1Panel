@@ -8,6 +8,7 @@ import (
 )
 
 type WebsiteDTO struct {
+	XrayWarning string `json:"xrayWarning,omitempty"`
 	model.Website
 	ErrorLogPath  string `json:"errorLogPath"`
 	AccessLogPath string `json:"accessLogPath"`
@@ -24,6 +25,7 @@ type WebsiteDTO struct {
 }
 
 type WebsiteRes struct {
+	XrayWarning       string    `json:"xrayWarning,omitempty"`
 	SSLDomainMismatch bool      `json:"sslDomainMismatch"`
 	ID                uint      `json:"id"`
 	CreatedAt         time.Time `json:"createdAt"`

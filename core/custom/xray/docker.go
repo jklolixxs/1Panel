@@ -36,14 +36,26 @@ type Container struct {
 	Kind    string   `json:"kind"`
 	Mounts  []Mount  `json:"mounts"`
 	Paths   []string `json:"paths"`
+	pid     int
+	started int64
+	binary  string
 	user    string
+	confdir string
+	format  string
+	complex bool
 }
+type portBinding struct{ HostIP, HostPort string }
+
 type inspected struct {
 	ID, Name, Path string
 	Args           []string
-	State          struct{ Status string }
-	HostConfig     struct{ NetworkMode string }
-	Config         struct {
+	State          struct {
+		Status, StartedAt string
+		Pid               int
+	}
+	HostConfig      struct{ NetworkMode string }
+	NetworkSettings struct{ Ports map[string][]portBinding }
+	Config          struct {
 		Image, User, WorkingDir string
 		Labels                  map[string]string
 	}
@@ -54,12 +66,19 @@ type command func(context.Context, ...string) ([]byte, error)
 
 // Do not inherit a remote Docker context or pass a command line through a shell.
 func docker(ctx context.Context, args ...string) ([]byte, error) {
+	return dockerInput(ctx, nil, args...)
+}
+
+func dockerInput(ctx context.Context, input []byte, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "docker", append([]string{"--host", "unix:///var/run/docker.sock"}, args...)...)
 	cmd.Env = []string{"PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "LC_ALL=C"}
 	var out cappedBuffer
 	cmd.Stdout = &out
+	if input != nil {
+		cmd.Stdin = bytes.NewReader(input)
+	}
 	// OpenResty prints its version on stderr. Keep diagnostics from other
 	// operations separate from the JSON and the configuration dump.
 	if len(args) == 4 && args[0] == "exec" && args[3] == "-v" {
@@ -94,6 +113,14 @@ func within(p, dir string) bool { return p == dir || strings.HasPrefix(p, dir+"/
 func inspectContainer(d inspected) Container {
 	c := Container{ID: d.ID, Name: strings.TrimPrefix(d.Name, "/"), State: d.State.Status, Network: d.HostConfig.NetworkMode,
 		Image: d.Config.Image, user: d.Config.User, Paths: []string{}, Mounts: []Mount{}}
+	c.pid = d.State.Pid
+	if t, err := time.Parse(time.RFC3339Nano, d.State.StartedAt); err == nil {
+		c.started = t.UnixMilli()
+	}
+	c.binary = "xray"
+	if path.Base(d.Path) == "xray" && absolute(d.Path) {
+		c.binary = d.Path
+	}
 	image := strings.Split(strings.Split(path.Base(c.Image), "@")[0], ":")[0]
 	names := strings.ToLower(strings.Join([]string{image, c.Name, path.Base(d.Path), d.Config.Labels["com.docker.compose.service"]}, " "))
 	switch {
@@ -107,7 +134,7 @@ func inspectContainer(d inspected) Container {
 	if c.Kind == "xray" {
 		for i := 0; i < len(d.Args); i++ {
 			flag, value, hasValue := strings.Cut(strings.TrimLeft(d.Args[i], "-"), "=")
-			if flag != "c" && flag != "config" && flag != "confdir" {
+			if flag != "c" && flag != "config" && flag != "confdir" && flag != "format" {
 				continue
 			}
 			if !hasValue && i+1 < len(d.Args) {
@@ -117,8 +144,17 @@ func inspectContainer(d inspected) Container {
 			if value == "" {
 				continue
 			}
+			if flag == "format" {
+				c.format = strings.ToLower(value)
+				continue
+			}
 			if !path.IsAbs(value) && path.IsAbs(d.Config.WorkingDir) {
 				value = path.Join(d.Config.WorkingDir, value)
+			}
+			if flag == "confdir" && c.confdir == "" {
+				c.confdir = path.Clean(value)
+			} else {
+				c.complex = true
 			}
 			if q := path.Clean(value); absolute(q) && !slices.Contains(c.Paths, q) {
 				c.Paths = append(c.Paths, q)
@@ -142,37 +178,48 @@ func inspectContainer(d inspected) Container {
 	return c
 }
 
-func (s *Service) containers(ctx context.Context, id string) ([]Container, error) {
+func (s *Service) inspectDocker(ctx context.Context, id string, visit func(inspected)) error {
 	ids := []string{id}
 	if id == "" {
 		raw, err := s.run(ctx, "ps", "-aq", "--no-trunc")
 		if err != nil {
-			return nil, errDocker
+			return errDocker
 		}
 		ids = strings.Fields(string(raw))
 	}
-	result := []Container{}
 	for batch := range slices.Chunk(ids, 32) {
 		for _, value := range batch {
 			if !containerID.MatchString(value) {
-				return nil, errDocker
+				return errDocker
 			}
 		}
 		// Keep environment variables and full startup arguments out of the API.
 		raw, err := s.run(ctx, append([]string{"inspect", "--type", "container"}, batch...)...)
 		if err != nil {
-			return nil, errors.New("读取容器失败，容器可能已重建，请刷新并重新选择。")
+			return errors.New("读取容器失败，容器可能已重建，请刷新并重新选择。")
 		}
 		var list []inspected
 		if json.Unmarshal(raw, &list) != nil {
-			return nil, errDocker
+			return errDocker
 		}
 		for _, d := range list {
-			c := inspectContainer(d)
-			if c.Kind != "" && slices.Contains(batch, c.ID) {
-				result = append(result, c)
+			if slices.Contains(batch, d.ID) {
+				visit(d)
 			}
 		}
+	}
+	return nil
+}
+
+func (s *Service) containers(ctx context.Context, id string) ([]Container, error) {
+	result := []Container{}
+	err := s.inspectDocker(ctx, id, func(d inspected) {
+		if c := inspectContainer(d); c.Kind != "" {
+			result = append(result, c)
+		}
+	})
+	if err != nil {
+		return nil, err
 	}
 	return result, nil
 }

@@ -1370,6 +1370,9 @@ func opWebsiteContext(ctx context.Context, website *model.Website, operate strin
 	before := nginx.DumpConfig(config, nginx.IndentedStyle)
 	var authChanges []pathAuthFileChange
 	if operate == constant.StopWeb {
+		if err := protectXraySite(website.ID, 0); err != nil {
+			return err
+		}
 		changed := false
 		for _, siteServer := range servers {
 			if siteServer.EnableStopPage() {
@@ -1382,6 +1385,16 @@ func opWebsiteContext(ctx context.Context, website *model.Website, operate strin
 		}
 	}
 	if operate == constant.StartWeb {
+		if len(website.Domains) == 0 {
+			domains, err := websiteDomainRepo.GetBy(websiteDomainRepo.WithWebsiteId(website.ID))
+			if err != nil {
+				return err
+			}
+			website.Domains = domains
+		}
+		if err := checkXrayListener(global.CONF.Base.InstallDir, websiteListenPorts(*website, nginxInstall.Install.HttpPort, nginxInstall.Install.HttpsPort)); err != nil {
+			return err
+		}
 		for _, siteServer := range servers {
 			siteServer.DisableStopPage()
 		}

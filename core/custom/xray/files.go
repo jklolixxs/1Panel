@@ -150,6 +150,7 @@ type Workspace struct {
 	Files      []File `json:"files"`
 	Token      string `json:"token"`
 	container  Container
+	incomplete bool
 }
 
 func (w Workspace) folder() string {
@@ -175,6 +176,10 @@ func (w Workspace) allowed(name string) bool {
 		}
 	}
 	return true
+}
+
+func mountToken(id, inner, outer string) string {
+	return hash([]byte(id + "\x00" + inner + "\x00" + outer))
 }
 
 func workspace(c Container, b Binding, state *os.Root) (Workspace, error) {
@@ -212,10 +217,15 @@ func workspace(c Container, b Binding, state *os.Root) (Workspace, error) {
 	}
 	for _, name := range names {
 		if !w.allowed(name) {
+			ext := path.Ext(name)
+			if ext == ".json" || ext == ".jsonc" || c.format != "json" && slices.Contains([]string{".yaml", ".yml", ".toml"}, ext) {
+				w.incomplete = true
+			}
 			continue
 		}
 		info, err := dir.Lstat(name)
 		if err != nil || !regular(info) {
+			w.incomplete = true
 			continue
 		}
 		_, err = state.Lstat(w.backup(name))
@@ -224,7 +234,7 @@ func workspace(c Container, b Binding, state *os.Root) (Workspace, error) {
 	if w.Single && len(w.Files) == 0 {
 		return w, errors.New("请选择普通 .json 或 .jsonc 配置文件。")
 	}
-	w.Token = hash([]byte(c.ID + "\x00" + inner + "\x00" + outer))
+	w.Token = mountToken(c.ID, inner, outer)
 	return w, nil
 }
 

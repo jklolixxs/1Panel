@@ -1,0 +1,16 @@
+[
+  {"id":"vless","label":"VLESS","target":"Xray","ext":"json","networks":[{"network":"raw","security":["none","tls","reality"]},{"network":"xhttp","security":["none","tls","reality"]},{"network":"ws","security":["none","tls"]},{"network":"grpc","security":["none","tls","reality"]},{"network":"httpupgrade","security":["none","tls"]},{"network":"kcp","security":["none"]},{"network":"xdrive","security":["none"]}]},
+  {"id":"vmess","label":"VMess","target":"Xray","ext":"json","networks":[{"network":"raw","security":["none","tls","reality"]},{"network":"xhttp","security":["none","tls","reality"]},{"network":"ws","security":["none","tls"]},{"network":"grpc","security":["none","tls","reality"]},{"network":"httpupgrade","security":["none","tls"]},{"network":"kcp","security":["none"]}]},
+  {"id":"trojan","label":"Trojan","target":"Xray","ext":"json","networks":[{"network":"raw","security":["none","tls","reality"]},{"network":"xhttp","security":["none","tls","reality"]},{"network":"ws","security":["none","tls"]},{"network":"grpc","security":["none","tls","reality"]},{"network":"httpupgrade","security":["none","tls"]},{"network":"kcp","security":["none"]}]},
+  {"id":"shadowsocks","label":"Shadowsocks","target":"Xray","ext":"json","networks":[{"network":"raw","security":["none","tls","reality"]},{"network":"xhttp","security":["none","tls"]},{"network":"ws","security":["none","tls"]},{"network":"grpc","security":["none","tls"]},{"network":"httpupgrade","security":["none","tls"]},{"network":"kcp","security":["none"]}]},
+  {"id":"hysteria","label":"Hysteria 2","target":"Xray","ext":"json","networks":[{"network":"hysteria","security":["tls"]}]},
+  {"id":"masque","label":"MASQUE","target":"Xray","ext":"json","networks":[{"network":"masque","security":["tls"]}]},
+  {"id":"wireguard","label":"WireGuard","target":"Xray","ext":"json","networks":[{"network":"","security":["none"]}]},
+  {"id":"http","label":"HTTP","target":"Xray","ext":"json","networks":[{"network":"","security":["none"]}]},
+  {"id":"mixed","label":"Mixed (SOCKS / HTTP)","target":"Xray","ext":"json","networks":[{"network":"","security":["none"]}]},
+  {"id":"tunnel","label":"Tunnel","target":"Xray","ext":"json","networks":[{"network":"","security":["none"]}]},
+  {"id":"tun","label":"TUN","target":"Xray","ext":"json","networks":[{"network":"","security":["none"]}]},
+  {"id":"mtproto","label":"MTProto","target":"mtg","ext":"toml","networks":[{"network":"","security":["none"]}]},
+  {"id":"amneziawg","label":"AmneziaWG","target":"awg-quick","ext":"conf","networks":[{"network":"","security":["none"]}]},
+  {"id":"tuic","label":"TUIC","target":"sing-box","ext":"json","networks":[{"network":"","security":["tls"]}]}
+]

@@ -100,10 +100,11 @@ const deleteWebsiteDomain = async (row: Website.Domain) => {
     opRef.value.acceptParams({
         title: i18n.global.t('commons.button.delete'),
         names: [row.domain],
-        msg: i18n.global.t('commons.msg.operatorHelper', [
-            i18n.global.t('website.domain'),
-            i18n.global.t('commons.button.delete'),
-        ]),
+        msg:
+            i18n.global.t('commons.msg.operatorHelper', [
+                i18n.global.t('website.domain'),
+                i18n.global.t('commons.button.delete'),
+            ]) + (website.value?.xrayWarning || ''),
         api: deleteDomain,
         params: { id: row.id },
     });

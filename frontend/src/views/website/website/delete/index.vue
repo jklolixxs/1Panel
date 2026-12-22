@@ -1,6 +1,7 @@
 <template>
     <DialogPro v-model="open" :title="$t('website.delete') + ' - ' + websiteName" size="small" @close="handleClose">
         <div :key="key" v-loading="loading">
+            <el-alert v-if="xrayWarning" :title="xrayWarning" :closable="false" type="warning" />
             <el-form ref="deleteForm" label-position="left">
                 <el-form-item>
                     <el-checkbox v-model="deleteReq.forceDelete" :label="$t('website.forceDelete')" />
@@ -75,6 +76,7 @@ const em = defineEmits(['close']);
 const deleteForm = ref<FormInstance>();
 const deleteInfo = ref('');
 const websiteName = ref('');
+const xrayWarning = ref('');
 const deleteHelper = ref('');
 const subSites = ref('');
 
@@ -93,6 +95,7 @@ const acceptParams = async (website: Website.WebsiteDTO) => {
     deleteInfo.value = '';
     deleteReq.value.id = website.id;
     websiteName.value = website.primaryDomain;
+    xrayWarning.value = website.xrayWarning || '';
     deleteHelper.value = i18n.global.t('website.deleteConfirmHelper', [website.primaryDomain], {
         escapeParameter: true,
     });

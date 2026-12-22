@@ -863,7 +863,8 @@ const operateWebsite = (op: string, row: Website.Website) => {
     if (row.type === 'stream') {
         return;
     }
-    ElMessageBox.confirm(i18n.global.t('website.' + op + 'Helper'), i18n.global.t('cronjob.changeStatus'), {
+    const impact = op === 'stop' && row.xrayWarning ? ' ' + row.xrayWarning : '';
+    ElMessageBox.confirm(i18n.global.t('website.' + op + 'Helper') + impact, i18n.global.t('cronjob.changeStatus'), {
         confirmButtonText: i18n.global.t('commons.button.confirm'),
         cancelButtonText: i18n.global.t('commons.button.cancel'),
     }).then(async () => {
@@ -905,7 +906,11 @@ const batchOp = () => {
             batchSetGroupRef.value.acceptParams(selects.value.map((item) => item.id));
             break;
         default:
-            const names = selects.value.map((item) => item.primaryDomain);
+            const names = selects.value.map((item) =>
+                ['stop', 'delete'].includes(batchReq.operate) && item.xrayWarning
+                    ? item.primaryDomain + ' · ' + item.xrayWarning
+                    : item.primaryDomain,
+            );
             batchReq.ids = selects.value.map((item) => item.id);
             const taskID = newUUID();
             batchReq.taskID = taskID;

@@ -1,0 +1,114 @@
+# Inactive example for a repository maintainer. No credentials in upstream code.
+name: Review 3x-ui inbound changes
+on:
+  workflow_dispatch:
+    inputs:
+      commit:
+        description: Optional full 3x-ui commit ID (empty uses its default branch)
+        type: string
+        required: false
+  schedule:
+    - cron: '37 4 * * *'
+
+permissions:
+  contents: read
+concurrency:
+  group: xray-inbound-review
+  cancel-in-progress: false
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      candidate: ${{ steps.check.outputs.candidate }}
+      revision: ${{ steps.check.outputs.revision }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Resolve reference
+        id: reference
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          [[ -z "$COMMIT" || "$COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          echo "ref=$(node -p 'require("./custom/xray-sync/baseline.json").reference')" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: MHSanaei/3x-ui
+          ref: ${{ steps.reference.outputs.ref }}
+          path: reference
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: MHSanaei/3x-ui
+          ref: ${{ inputs.commit }}
+          path: candidate
+          persist-credentials: false
+      - uses: actions/cache/restore@v4
+        with:
+          path: custom/xray-sync/out/state.json
+          key: xray-review-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: xray-review-
+      - name: Compare isolated examples
+        id: check
+        working-directory: custom/xray-sync
+        run: |
+          npm ci --ignore-scripts
+          THREEXUI_REFERENCE="$GITHUB_WORKSPACE/reference" npm test
+          head=$(git -C ../../candidate rev-parse HEAD)
+          echo "revision=$head" >> "$GITHUB_OUTPUT"
+          node sync.mjs --source ../../candidate --base-source ../../reference --commit "$head"
+          if test -s out/candidate.patch; then echo "candidate=true" >> "$GITHUB_OUTPUT"; fi
+      - uses: actions/cache/save@v4
+        if: always() && hashFiles('custom/xray-sync/out/state.json') != ''
+        with:
+          path: custom/xray-sync/out/state.json
+          key: xray-review-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: xray-comparison
+          path: custom/xray-sync/out/
+  propose:
+    needs: compare
+    if: needs.compare.outputs.candidate == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+      - uses: actions/download-artifact@v4
+        with:
+          name: xray-comparison
+          path: comparison
+      - name: Test the one allowed target
+        run: |
+          git apply --check comparison/candidate.patch
+          git apply comparison/candidate.patch
+          test "$(git diff --name-only)" = core/custom/xray/defaults.json
+          (cd core && go test ./custom/xray -count=1)
+      - name: Open an isolated draft for kernel checks and acceptance
+        env:
+          REV: ${{ needs.compare.outputs.revision }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [[ "$REV" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          branch="sync/3x-ui-$REV"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then exit 0; fi
+          git switch -c "$branch"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git add -- core/custom/xray/defaults.json
+          git commit -m "Review inbound defaults from 3x-ui $REV"
+          git push origin "HEAD:refs/heads/$branch"
+          gh pr create --draft --head "$branch" --title "Review 3x-ui defaults $REV" --body "Check the attached workflow report and run the isolated kernel and website tests before accepting this reference."

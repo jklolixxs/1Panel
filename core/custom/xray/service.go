@@ -14,16 +14,33 @@ import (
 )
 
 type Site struct {
-	ID     uint   `json:"id"`
-	Domain string `json:"domain"`
-	Port   int    `json:"port"`
+	WebsiteID uint   `json:"websiteID"`
+	SSL       bool   `json:"ssl"`
+	ID        uint   `json:"id"`
+	Domain    string `json:"domain"`
+	Port      int    `json:"port"`
+}
+type Website struct {
+	ID            uint   `json:"id"`
+	PrimaryDomain string `json:"primaryDomain"`
+	Type          string `json:"type"`
+	Status        string `json:"status"`
+	Protocol      string `json:"protocol"`
+	HttpConfig    string `json:"httpConfig"`
+	WebsiteSSLID  uint   `json:"certID"`
 }
 type Certificate struct {
-	ID     uint   `json:"id"`
-	Domain string `json:"domain"`
-	Until  int64  `json:"until"`
+	Names       []string `json:"names"`
+	Fingerprint string   `json:"fingerprint"`
+	Start       int64    `json:"start"`
+	ID          uint     `json:"id"`
+	Domain      string   `json:"domain"`
+	Until       int64    `json:"until"`
 }
 type Inventory struct {
+	Websites     []Website     `json:"websites"`
+	HTTPPort     int           `json:"httpPort"`
+	HTTPSPort    int           `json:"httpsPort"`
 	Sites        []Site        `json:"sites"`
 	Certificates []Certificate `json:"certificates"`
 }
@@ -33,8 +50,11 @@ type Service struct {
 	Inventory   func() (Inventory, error)
 	Certificate func(uint) ([]byte, []byte, error)
 	run         command
+	testInput   func(context.Context, []byte, ...string) ([]byte, error)
 }
 type Request struct {
+	Snapshot string          `json:"snapshot"`
+	Draft    string          `json:"draft"`
 	Binding  Binding         `json:"binding"`
 	Edit     Edit            `json:"edit"`
 	Generate GenerateRequest `json:"generate"`
@@ -42,13 +62,19 @@ type Request struct {
 	Revision string          `json:"revision"`
 }
 type page struct {
-	Containers  []Container `json:"containers"`
-	Warning     string      `json:"warning"`
-	LinkWarning string      `json:"linkWarning"`
-	Binding     Binding     `json:"binding"`
-	Workspace   *Workspace  `json:"workspace,omitempty"`
-	Active      *Active     `json:"active,omitempty"`
-	Inventory   Inventory   `json:"inventory"`
+	NewEntry       string       `json:"newEntry,omitempty"`
+	Recovery       bool         `json:"recovery"`
+	Report         *report      `json:"report,omitempty"`
+	Protocols      []Protocol   `json:"protocols"`
+	Defaults       nodeDefaults `json:"defaults"`
+	InventoryError bool         `json:"inventoryError"`
+	Containers     []Container  `json:"containers"`
+	Warning        string       `json:"warning"`
+	LinkWarning    string       `json:"linkWarning"`
+	Binding        Binding      `json:"binding"`
+	Workspace      *Workspace   `json:"workspace,omitempty"`
+	Active         *Active      `json:"active,omitempty"`
+	Inventory      Inventory    `json:"inventory"`
 }
 type settings struct {
 	Binding Binding
@@ -89,10 +115,11 @@ func persist(state *os.Root, cfg settings) error {
 	return write(state, "binding.json", b, private, false)
 }
 func (s Service) overview(ctx context.Context, state *os.Root, cfg settings) page {
-	p := page{Binding: cfg.Binding, Active: cfg.Active, Containers: []Container{}}
+	p := page{Recovery: pendingWeb(state), Protocols: protocols, Defaults: defaults, Binding: cfg.Binding, Active: cfg.Active, Containers: []Container{}}
 	var err error
 	p.Inventory, err = s.Inventory()
 	if err != nil {
+		p.InventoryError = true
 		p.Warning = "暂时无法读取网站及证书，请检查本机 Agent。"
 	}
 	list, err := s.containers(ctx, "")
@@ -113,6 +140,11 @@ func (s Service) overview(ctx context.Context, state *os.Root, cfg settings) pag
 			p.Warning = err.Error()
 		} else {
 			p.Workspace = &w
+			status := s.diagnose(ctx, w)
+			p.Report = &status
+			if entry := pendingEntry(state, w, status); entry != nil {
+				p.NewEntry = entry.File
+			}
 			p.LinkWarning = p.linkWarning()
 		}
 		return p
@@ -126,6 +158,12 @@ func (p page) linkWarning() string {
 	if a == nil || p.Workspace == nil || a.Token != p.Workspace.Token {
 		return ""
 	}
+	if a.Handoff {
+		return "已交还 443 预留，原有回落仍保留。请确认原站恢复，再解除联动。"
+	}
+	if a.Prepared {
+		return "已验证本机回落。请完成 443 交接，保存同一份入口文件并重新预览。"
+	}
 	if p.Workspace.container.State != "running" {
 		return "已关联的 Xray 容器未运行。"
 	}
@@ -133,6 +171,9 @@ func (p page) linkWarning() string {
 		return c.Kind == "openresty" && c.ID == a.WebID && c.State == "running"
 	}) {
 		return "原 OpenResty 容器已停止或重建，请核对挂载并重新预览。"
+	}
+	if len(a.Hosts) > 0 || len(a.Suspended) > 0 {
+		return p.hostWarning()
 	}
 	if a.SiteID != 0 && !slices.ContainsFunc(p.Inventory.Sites, func(site Site) bool {
 		return site.ID == a.SiteID && site.Port == a.Origin && strings.EqualFold(site.Domain, a.Domain)
@@ -156,7 +197,47 @@ func (p page) linkWarning() string {
 	return ""
 }
 
+// A Compose recreation changes only the container ID. Validate both ends
+// of the old mount from the persisted token before accepting a replacement.
+// The current web revision still identifies files on disk and must not change.
+func (s Service) reassociate(ctx context.Context, cfg settings, w Workspace, revision string) error {
+	a := cfg.Active
+	if a == nil || a.Revision == "" || revision != a.Revision || cfg.Binding.ID == w.ID ||
+		cfg.Binding.Path != w.Path || a.Token != mountToken(cfg.Binding.ID, w.Path, w.HostPath) || w.container.Network != "host" {
+		return errors.New("已有联动。仅可重新关联使用原宿主机路径、容器路径和 host 网络的重建容器。")
+	}
+	all, err := s.containers(ctx, "")
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(all, func(c Container) bool { return c.ID == cfg.Binding.ID }) ||
+		!slices.ContainsFunc(all, func(c Container) bool { return c.ID == w.ID && c.Kind == "xray" }) {
+		return errors.New("原容器仍存在或新容器已变化，请核对关联。")
+	}
+	if !a.Prepared && !a.Handoff {
+		if a.Vision != "" {
+			link := a.Link
+			link.Token = w.Token
+			v, x, err := w.sources(link)
+			if err != nil || sourceHash(v, x) != a.SourceHash {
+				return errChanged
+			}
+		} else {
+			r := w.scan()
+			if _, err := r.find(a.Entry, "entry"); err != nil || len(r.Errors) != 0 || a.EntryHash != r.files[a.Entry.File] || a.SourceHash != selectedHash(a.Link, r) {
+				return errors.New("联动入站已改变，无法直接沿用原关联。请恢复原文件或先完成联动交接。")
+			}
+		}
+	}
+	a.Token = w.Token
+	a.Verified, a.Checks = 0, nil
+	return nil
+}
+
 func (s Service) Handle(ctx context.Context, op string, r Request) (any, error) {
+	if op == "inventory" {
+		return s.Inventory()
+	}
 	if op == "generate" {
 		return Generate(r.Generate, s.PanelPort)
 	}
@@ -170,6 +251,12 @@ func (s Service) Handle(ctx context.Context, op string, r Request) (any, error) 
 		return nil, err
 	}
 	defer state.Close()
+	if op == "recover" {
+		return nil, s.recoverWeb(ctx, state, cfg)
+	}
+	if pendingWeb(state) && op != "overview" && op != "read" && op != "inspect" {
+		return nil, errors.New("上次联动操作中断，请先在联动页恢复。")
+	}
 	switch op {
 	case "overview":
 		return s.overview(ctx, state, cfg), nil
@@ -181,8 +268,8 @@ func (s Service) Handle(ctx context.Context, op string, r Request) (any, error) 
 			return nil, errChanged
 		}
 		return nil, persist(state, settings{})
-	case "remove":
-		return nil, s.remove(ctx, state, cfg, r.Revision)
+	case "reviewRemoval", "handoff", "remove":
+		return s.removal(ctx, state, cfg, r, op)
 	case "bind", "inspect":
 		c, err := s.container(ctx, r.Binding.ID, "xray")
 		if err != nil {
@@ -195,6 +282,11 @@ func (s Service) Handle(ctx context.Context, op string, r Request) (any, error) 
 		if op == "bind" {
 			if r.Revision != w.Token {
 				return nil, errChanged
+			}
+			if cfg.Active != nil && cfg.Active.Token != w.Token {
+				if err := s.reassociate(ctx, cfg, w, r.Snapshot); err != nil {
+					return nil, err
+				}
 			}
 			cfg.Binding = w.Binding
 			if err = persist(state, cfg); err != nil {
@@ -212,29 +304,22 @@ func (s Service) Handle(ctx context.Context, op string, r Request) (any, error) 
 		return nil, err
 	}
 	switch op {
+	case "check", "saveFragment":
+		return s.fragment(ctx, state, w, r.Edit, op == "saveFragment")
 	case "read", "restore", "save":
 		return w.file(state, op, r.Edit)
 	case "restart":
-		if r.Revision != w.Token {
+		return nil, s.restart(ctx, state, cfg, w, r)
+	case "verify":
+		if cfg.Active == nil || cfg.Active.Revision != r.Revision {
 			return nil, errChanged
 		}
-		if _, err = s.run(ctx, "restart", c.ID); err != nil {
-			return nil, errors.New("容器重启失败，请检查 Docker 日志。")
+		if err := s.verifyEntry(ctx, w, cfg.Active); err != nil {
+			return nil, err
 		}
-		for i := 0; i < 2; i++ {
-			select {
-			case <-ctx.Done():
-				return nil, ctx.Err()
-			case <-time.After(time.Second):
-			}
-			status, err := s.container(ctx, c.ID, "xray")
-			if err != nil || status.State != "running" {
-				return nil, errors.New("Xray 未保持运行，请检查容器日志，需要时恢复上一版文件。")
-			}
-		}
-		return nil, nil
-	case "preview", "apply":
-		return s.gateway(ctx, state, cfg, w, r, op == "apply")
+		return cfg.Active.Checks, persist(state, cfg)
+	case "preview", "prepare", "apply":
+		return s.gateway(ctx, state, cfg, w, r, op)
 	default:
 		return nil, errors.New("未知操作。")
 	}

@@ -155,7 +155,7 @@ func TestRollbackOnInvalidOpenResty(t *testing.T) {
 		t.Fatal("foreign file not protected")
 	}
 	prev := &Active{Revision: strings.Repeat("1", 64), ConfigHash: hash(old)}
-	next := &plan{Preview: Preview{Active: Active{Revision: strings.Repeat("2", 64)}, Config: "invalid"}, chain: []byte("cert"), key: []byte("key")}
+	next := &plan{Preview: Preview{Active: Active{Revision: strings.Repeat("2", 64)}, Config: "invalid"}, pairs: []certPair{{chain: []byte("cert"), key: []byte("key")}}}
 	calls := 0
 	s := Service{run: func(ctx context.Context, args ...string) ([]byte, error) {
 		calls++
@@ -174,5 +174,220 @@ func TestRollbackOnInvalidOpenResty(t *testing.T) {
 	entries, _ := os.ReadDir(root)
 	if len(entries) != 1 {
 		t.Fatal("sensitive files left behind")
+	}
+}
+func TestValidationCopyAndWithdrawal(t *testing.T) {
+	dir := t.TempDir()
+	state, err := directory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	file := func(name, content string) {
+		if err := os.WriteFile(path.Join(dir, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	raw := `{"inbounds":[{"tag":"only","protocol":"http","listen":"127.0.0.1","port":8088}]}`
+	file("base.json", `{"log":{"loglevel":"warning"},"dns":{"servers":["localhost"]},"outbounds":[{"tag":"direct","protocol":"freedom"}],"inbounds":[{"tag":"other","protocol":"vless","listen":"127.0.0.1","port":18090,"settings":{"decryption":"offline-value"}}]}`)
+	file("02_tail.jsonc", "// test\n"+`{"outbounds":[{"protocol":"blackhole","tag":"drop"}]}`)
+	d := inspected{ID: strings.Repeat("a", 64), Path: "/usr/bin/xray", Args: []string{"run", "-confdir", "/etc/xray"}, Mounts: []Mount{{Source: dir, Type: "bind", Destination: "/etc/xray"}}}
+	d.State.Pid = os.Getpid()
+	d.State.Status = "running"
+	c := inspectContainer(d)
+	c.started = 42
+	bind := Binding{ID: c.ID, Path: "/etc/xray"}
+	w, err := workspace(c, bind, state)
+	if err != nil || !w.loadedDirectory() {
+		t.Fatal("directory", err)
+	}
+	all, err := w.validationCopy(w.scan(), []byte(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var data struct {
+		Inbounds, Outbounds []struct{ Tag string }
+		DNS, Log            object
+	}
+	if err = json.Unmarshal(all, &data); err != nil || len(data.Inbounds) != 1 || data.Inbounds[0].Tag != "only" || len(data.Outbounds) != 2 || data.Outbounds[0].Tag != "direct" || data.Log == nil || data.DNS == nil || strings.Contains(string(all), "offline-value") {
+		t.Fatal("validation copy changed wrong keys", err)
+	}
+	if err = rememberEntry(state, w, "entry.json", []byte(raw)); err != nil {
+		t.Fatal(err)
+	}
+	file("entry.json", raw)
+	w, _ = workspace(c, bind, state)
+	ref := pendingEntry(state, w, w.scan())
+	if ref == nil {
+		t.Fatal("missing pending entry")
+	}
+	file("entry.json", raw+" ")
+	if withdraw(state, w, *ref) == nil {
+		t.Fatal("changed file withdrawn")
+	}
+	if pendingEntry(state, w, w.scan()) != nil {
+		t.Fatal("modified entry eligible")
+	}
+	file("entry.json", raw)
+	if err = withdraw(state, w, *ref); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = os.Stat(path.Join(dir, "entry.json")); !os.IsNotExist(err) {
+		t.Fatal("unchanged entry retained")
+	}
+	if got, _, err := read(state, "withdrawn-"+ref.Digest+".bak"); err != nil || string(got) != raw {
+		t.Fatal("failed to preserve withdrawn draft")
+	}
+	file("invisible.yaml", "{}")
+	w, _ = workspace(c, bind, state)
+	if w.loadedDirectory() || len(w.scan().Errors) == 0 {
+		t.Fatal("unmanaged format ignored")
+	}
+	d.Args = []string{"run", "-c", "/etc/xray/base.json", "-confdir", "/etc/xray"}
+	if !inspectContainer(d).complex {
+		t.Fatal("ambiguous mixed sources accepted")
+	}
+}
+
+func TestInterruptedSwitchRecovery(t *testing.T) {
+	root := t.TempDir()
+	state, err := directory(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer state.Close()
+	d, err := directory(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d.Close()
+	id := strings.Repeat("a", 64)
+	web := inspected{ID: id, Name: "openresty", Mounts: []Mount{{Source: root, Destination: "/etc/nginx/conf.d", Type: "bind"}}}
+	web.State.Status = "running"
+	web.HostConfig.NetworkMode = "host"
+	s := Service{run: func(ctx context.Context, args ...string) ([]byte, error) {
+		if args[0] == "inspect" {
+			return json.Marshal([]inspected{web})
+		}
+		if args[0] == "exec" && args[3] == "-T" {
+			return []byte("# configuration file /etc/nginx/conf.d/" + gatewayFile + ":\n"), nil
+		}
+		if args[0] == "exec" && args[3] == "-s" {
+			return nil, nil
+		}
+		t.Fatal("unexpected docker operation", args)
+		return nil, nil
+	}}
+	old := &Active{Link: Link{WebID: id, ConfDir: "/etc/nginx/conf.d"}, HostDir: root, ConfigHash: hash([]byte("prev")), Revision: strings.Repeat("1", 64)}
+	next := &plan{Preview: Preview{Active: *old}}
+	next.Revision = strings.Repeat("2", 64)
+	next.ConfigHash = hash([]byte("next"))
+	if err = journal(state, old, next, []byte("prev")); err != nil {
+		t.Fatal(err)
+	}
+	if err = write(d, gatewayFile, []byte("foreign"), private, true); err != nil {
+		t.Fatal(err)
+	}
+	cfg := settings{Active: old}
+	if s.recoverWeb(context.Background(), state, cfg) == nil || !pendingWeb(state) {
+		t.Fatal("foreign configuration overwritten")
+	}
+	if err = write(d, gatewayFile, []byte("next"), private, false); err != nil {
+		t.Fatal(err)
+	}
+	if err = s.recoverWeb(context.Background(), state, cfg); err != nil || pendingWeb(state) {
+		t.Fatal("recovery", err)
+	}
+	if _, err = owned(d, old); err != nil {
+		t.Fatal("original not restored")
+	}
+}
+
+func TestReassociateOnlyRecreatedXray(t *testing.T) {
+	folder := t.TempDir()
+	state := path.Join(t.TempDir(), "xray")
+	const inner = "/etc/xray"
+	oldID, newID := strings.Repeat("a", 64), strings.Repeat("b", 64)
+	d := inspected{ID: newID, Path: "/usr/bin/xray", Args: []string{"run", "-confdir", inner}, Mounts: []Mount{{Source: folder, Destination: inner, Type: "bind"}}}
+	d.HostConfig.NetworkMode = "host"
+	g, err := Generate(entryForm(), 20000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := path.Join(folder, "entry.json")
+	if err = os.WriteFile(file, []byte(g.Content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	b := Binding{ID: newID, Path: inner}
+	st, _, err := settingsFile(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	w, err := workspace(inspectContainer(d), b, st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := Link{Token: mountToken(oldID, inner, folder), Entry: nodeRef{"entry.json", entryForm().Tag}}
+	a := &Active{Link: l, Revision: strings.Repeat("3", 64), Verified: 99, Checks: []HostCheck{{Domain: "site.test"}}, EntryHash: hash([]byte(g.Content)), SourceHash: selectedHash(l, w.scan())}
+	cfg := settings{Binding: Binding{ID: oldID, Path: inner}, Active: a}
+	if err = persist(st, cfg); err != nil {
+		t.Fatal(err)
+	}
+	oldExists := true
+	s := Service{Dir: state, run: func(ctx context.Context, args ...string) ([]byte, error) {
+		switch args[0] {
+		case "ps":
+			if oldExists {
+				return []byte(newID + "\n" + oldID), nil
+			}
+			return []byte(newID), nil
+		case "inspect":
+			out := []inspected{d}
+			if oldExists && len(args) > 4 {
+				old := d
+				old.ID = oldID
+				out = append(out, old)
+			}
+			return json.Marshal(out)
+		}
+		t.Fatal("unexpected Docker change", args)
+		return nil, nil
+	}}
+	rebind := func(rev, token string) error {
+		_, err := s.Handle(context.Background(), "bind", Request{Binding: b, Revision: token, Snapshot: rev})
+		return err
+	}
+	if rebind(a.Revision, w.Token) == nil {
+		t.Fatal("two independent containers accepted")
+	}
+	oldExists = false
+	if rebind("stale", w.Token) == nil {
+		t.Fatal("stale confirmation accepted")
+	}
+	d.Mounts[0].Source = t.TempDir()
+	if rebind(a.Revision, mountToken(newID, inner, d.Mounts[0].Source)) == nil {
+		t.Fatal("different folder accepted")
+	}
+	d.Mounts[0].Source = folder
+	if err = os.WriteFile(file, []byte(g.Content+" "), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if rebind(a.Revision, w.Token) == nil {
+		t.Fatal("different inbound accepted")
+	}
+	if err = os.WriteFile(file, []byte(g.Content), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err = rebind(a.Revision, w.Token); err != nil {
+		t.Fatal(err)
+	}
+	r, after, err := settingsFile(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	if after.Binding != b || after.Active == nil || after.Active.Token != w.Token || after.Active.Revision != a.Revision || after.Active.Verified != 0 || len(after.Active.Checks) != 0 {
+		t.Fatal("lost web association or kept stale verification")
 	}
 }

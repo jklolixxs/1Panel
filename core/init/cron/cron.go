@@ -6,6 +6,7 @@ import (
 	"github.com/1Panel-dev/1Panel/core/app/service"
 	"github.com/1Panel-dev/1Panel/core/global"
 	"github.com/1Panel-dev/1Panel/core/init/cron/job"
+	"github.com/1Panel-dev/1Panel/core/router"
 	"github.com/1Panel-dev/1Panel/core/utils/common"
 	"github.com/robfig/cron/v3"
 )
@@ -18,6 +19,9 @@ func Init() {
 		global.LOG.Errorf("[core] can not add backup token refresh corn job: %s", err.Error())
 	}
 
+	if _, err := global.Cron.AddFunc("@every 1m", router.MaintainXraySites); err != nil {
+		global.LOG.Errorf("Xray 联动检查初始化失败: %v", err)
+	}
 	service.StartSync()
 	global.Cron.Start()
 }

@@ -1917,6 +1917,13 @@
 		"formatZH": "保存 Xray 配置文件",
 		"formatEN": "Save Xray configuration"
 	},
+	"/core/xray/saveFragment": {
+		"bodyKeys": [],
+		"paramKeys": [],
+		"beforeFunctions": [],
+		"formatZH": "新增 Xray 单节点文件",
+		"formatEN": "Add an Xray inbound file"
+	},
 	"/core/xray/restore": {
 		"bodyKeys": [],
 		"paramKeys": [],
@@ -1931,12 +1938,33 @@
 		"formatZH": "重启 Xray 容器",
 		"formatEN": "Restart Xray container"
 	},
+	"/core/xray/prepare": {
+		"bodyKeys": [],
+		"paramKeys": [],
+		"beforeFunctions": [],
+		"formatZH": "准备 Xray 本机网站回落",
+		"formatEN": "Prepare local website fallback for Xray"
+	},
 	"/core/xray/apply": {
 		"bodyKeys": [],
 		"paramKeys": [],
 		"beforeFunctions": [],
 		"formatZH": "应用 OpenResty 联动",
 		"formatEN": "Apply OpenResty integration"
+	},
+	"/core/xray/recover": {
+		"bodyKeys": [],
+		"paramKeys": [],
+		"beforeFunctions": [],
+		"formatZH": "恢复中断的 OpenResty 联动",
+		"formatEN": "Recover interrupted OpenResty integration"
+	},
+	"/core/xray/handoff": {
+		"bodyKeys": [],
+		"paramKeys": [],
+		"beforeFunctions": [],
+		"formatZH": "交还 Xray 预留的 TCP 443",
+		"formatEN": "Release the Xray TCP 443 reservation"
 	},
 	"/core/xray/remove": {
 		"bodyKeys": [],

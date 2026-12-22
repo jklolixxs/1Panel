@@ -3,8 +3,6 @@ package xray
 import (
 	"bytes"
 	"context"
-	"crypto/tls"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,7 +18,34 @@ import (
 
 const gatewayFile = "1panel-xray-link.conf"
 
+type Mapping struct {
+	FrontPort    int `json:"frontPort"`
+	WebPort      int `json:"webPort"`
+	ProxyVersion int `json:"proxyVersion"`
+	// Version one persisted a single domain and one XHTTP port.
+	Domain    string `json:"domain,omitempty"`
+	XHTTPPort int    `json:"xhttpPort,omitempty"`
+}
+type HostBinding struct {
+	Domain    string    `json:"domain"`
+	WebsiteID uint      `json:"websiteID"`
+	SiteID    uint      `json:"siteID"`
+	CertID    uint      `json:"certID"`
+	Routes    []nodeRef `json:"routes"`
+}
+type virtualHost struct {
+	Domain      string `json:"domain"`
+	Origin      int    `json:"origin"`
+	HTTPS       bool   `json:"https"`
+	Fingerprint string `json:"fingerprint"`
+	ChainHash   string `json:"chainHash"`
+	Until       int64  `json:"until"`
+	Routes      []node `json:"routes"`
+}
 type Link struct {
+	Entry   nodeRef       `json:"entry"`
+	Domains []HostBinding `json:"domains"`
+	// Kept for reading existing binding.json files only.
 	Token   string `json:"token"`
 	Vision  string `json:"vision"`
 	XHTTP   string `json:"xhttp"`
@@ -32,25 +57,40 @@ type Link struct {
 }
 type Active struct {
 	Link
-	WebVersion  string  `json:"webVersion"`
-	Upstream    string  `json:"upstream"`
-	Mapping     Mapping `json:"mapping"`
-	Origin      int     `json:"origin"`
-	HostDir     string  `json:"hostDir"`
-	Fingerprint string  `json:"fingerprint"`
-	Until       int64   `json:"until"`
-	Revision    string  `json:"revision"`
-	ConfigHash  string  `json:"configHash"`
-	SourceHash  string  `json:"sourceHash"`
+	Probe       bool              `json:"probe,omitempty"`
+	Hosts       []virtualHost     `json:"hosts,omitempty"`
+	Listen      string            `json:"listen"`
+	Names       []string          `json:"names"`
+	Applied     int64             `json:"applied"`
+	Suspended   []string          `json:"suspended,omitempty"`
+	WebVersion  string            `json:"webVersion"`
+	Upstream    string            `json:"upstream"`
+	Mapping     Mapping           `json:"mapping"`
+	Origin      int               `json:"origin"`
+	HostDir     string            `json:"hostDir"`
+	Fingerprint string            `json:"fingerprint"`
+	Until       int64             `json:"until"`
+	Revision    string            `json:"revision"`
+	Handoff     bool              `json:"handoff,omitempty"`
+	Prepared    bool              `json:"prepared,omitempty"`
+	EntryHash   string            `json:"entryHash,omitempty"`
+	Verified    int64             `json:"verified,omitempty"`
+	Checks      []HostCheck       `json:"checks,omitempty"`
+	ConfigHash  string            `json:"configHash"`
+	SourceHash  string            `json:"sourceHash"`
+	SourceFiles map[string]string `json:"sourceFiles,omitempty"`
 }
 type Preview struct {
+	CanPrepare bool     `json:"canPrepare"`
+	Affected   []string `json:"affected"`
+	Warnings   []string `json:"warnings"`
 	Active
 	Config   string `json:"config"`
 	Conflict string `json:"conflict,omitempty"`
 }
 type plan struct {
 	Preview
-	chain, key []byte
+	pairs []certPair
 }
 
 var (
@@ -124,135 +164,11 @@ func (w Workspace) sources(l Link) ([]byte, []byte, error) {
 
 func sourceHash(v, x []byte) string { return hash([]byte(hash(v) + hash(x))) }
 
-func (s Service) plan(w Workspace, l Link, hostDir, version string) (plan, error) {
-	var p plan
-	if w.container.Network != "host" {
-		return p, errors.New("回环联动要求 Xray 和 OpenResty 都使用 host 网络。")
-	}
-	v, x, err := w.sources(l)
-	if err != nil {
-		return p, err
-	}
-	m, err := mapping(v, x, l.Domain, s.PanelPort)
-	if err != nil {
-		return p, err
-	}
-	l.Domain = m.Domain
-	p.Active = Active{Link: l, Mapping: m, HostDir: hostDir, WebVersion: version, Upstream: "2"}
-	p.SourceHash = sourceHash(v, x)
-	if !atLeast(version, 29, 4) {
-		if m.Mode != "" && m.Mode != "auto" && m.Mode != "packet-up" {
-			return p, errors.New("当前 OpenResty 不支持 HTTP/2 上游。此 XHTTP 模式请使用支持 HTTP/2 上游的版本。")
-		}
-		p.Upstream = "1.1"
-	}
-	if l.SiteID != 0 {
-		inv, err := s.Inventory()
-		if err != nil {
-			return p, errors.New("读取网站失败。")
-		}
-		for _, site := range inv.Sites {
-			if site.ID == l.SiteID && strings.EqualFold(site.Domain, m.Domain) {
-				p.Origin = site.Port
-				break
-			}
-		}
-		if p.Origin != 80 && (p.Origin < 1024 || p.Origin > 65535) || p.Origin == s.PanelPort ||
-			p.Origin == m.XHTTPPort || p.Origin == m.WebPort || p.Origin == m.FrontPort {
-			return p, errors.New("来源应为相同域名、端口不冲突且运行中的 HTTP 站点。")
-		}
-	}
-	p.chain, p.key, err = s.Certificate(l.CertID)
-	if err != nil {
-		return p, err
-	}
-	pair, err := tls.X509KeyPair(p.chain, p.key)
-	if err != nil {
-		return p, errors.New("网站证书与密钥不匹配。")
-	}
-	leaf, err := x509.ParseCertificate(pair.Certificate[0])
-	if err != nil || leaf.VerifyHostname(m.Domain) != nil || time.Now().Before(leaf.NotBefore) || !time.Now().Before(leaf.NotAfter) {
-		return p, errors.New("证书已过期、尚未生效或未覆盖业务域名。")
-	}
-	p.Fingerprint = hash(leaf.Raw)
-	p.Until = leaf.NotAfter.UnixMilli()
-	// Include the rendered directives, even if only the template changed.
-	p.Revision = strings.Repeat("0", 64)
-	raw, _ := json.Marshal([]any{p.Active, hash(p.chain), hash(p.key), hash([]byte(render(p.Active)))})
-	p.Revision = hash(raw)
-	p.Config = render(p.Active)
-	p.ConfigHash = hash([]byte(p.Config))
-	return p, nil
-}
-
 func (a Active) prefix() string { return ".1panel-xray-" + a.Revision[:24] }
 
-func render(a Active) string {
-	m := a.Mapping
-	proxy, real := "", ""
-	h2 := "\n    http2 on;"
-	if a.WebVersion != "" && !atLeast(a.WebVersion, 25, 1) {
-		proxy, h2 = " http2", ""
-	}
-	upstream := "2"
-	if a.Upstream == "1.1" {
-		upstream = "1.1"
-	}
-	xff := `""`
-	if m.ForwardIP {
-		xff = "$remote_addr"
-	}
-	if m.ProxyVersion != 0 {
-		proxy += " proxy_protocol"
-		real = "    set_real_ip_from 127.0.0.1;\n    real_ip_header proxy_protocol;\n"
-	}
-	origin := fmt.Sprintf(`default_type text/html;
-        return 200 "<!doctype html><title>%s</title><h1>%s</h1>";`, m.Domain, m.Domain)
-	if a.Origin != 0 {
-		origin = fmt.Sprintf(`proxy_pass http://127.0.0.1:%d;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $remote_addr;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header Forwarded "";
-        proxy_redirect off;`, a.Origin)
-	}
-	stem := path.Join(a.ConfDir, a.prefix())
-	return fmt.Sprintf(`# Managed by 1Panel Xray. Edit the binding in the Xray section.
-server {
-    listen 127.0.0.1:%d ssl%s;%s
-    server_name %s;
-    ssl_certificate %s.crt;
-    ssl_certificate_key %s.key;
-    ssl_protocols TLSv1.2 TLSv1.3;
-%s    if ($ssl_server_name != $host) { return 421; }
-    if ($host != %s) { return 421; }
-    location ~ ^%s(/|$) {
-        access_log off;
-        proxy_pass http://127.0.0.1:%d;
-        proxy_http_version %s;
-        proxy_set_header Connection "";
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For %s;
-        proxy_set_header X-Forwarded-Proto https;
-        proxy_set_header Forwarded "";
-        proxy_set_header Accept-Encoding identity;
-        proxy_buffering off;
-        proxy_request_buffering off;
-        proxy_read_timeout 300s;
-        proxy_send_timeout 300s;
-        client_max_body_size 0;
-    }
-    location / {
-        %s
-    }
-}
-`, m.WebPort, proxy, h2, m.Domain, stem, stem, real, m.Domain, strings.ReplaceAll(m.Path, ".", "[.]"), m.XHTTPPort, upstream, xff, origin)
-}
-
-func (s Service) gateway(ctx context.Context, state *os.Root, cfg settings, w Workspace, r Request, apply bool) (any, error) {
+func (s Service) gateway(ctx context.Context, state *os.Root, cfg settings, w Workspace, r Request, op string) (any, error) {
+	apply := op == "apply"
+	prepare := op == "prepare"
 	web, err := s.container(ctx, r.Link.WebID, "openresty")
 	if err != nil {
 		return nil, err
@@ -270,9 +186,35 @@ func (s Service) gateway(ctx context.Context, state *os.Root, cfg settings, w Wo
 	if err != nil {
 		return nil, err
 	}
-	p, err := s.plan(w, r.Link, host, version)
+	inv, err := s.Inventory()
+	if err != nil {
+		return nil, errors.New("无法核实本机网站和证书。")
+	}
+	snapshot := w.scan()
+	if r.Draft != "" {
+		if apply {
+			return nil, errors.New("草稿仅供预览。请先完成端口迁移并保存入口文件。")
+		}
+		nodes, e := parseNodes(draftName, []byte(r.Draft))
+		if e != nil || len(nodes) != 1 || nodes[0].Role != "entry" || r.Link.Entry.File != draftName {
+			return nil, errors.New("无效的 REALITY 草稿。")
+		}
+		if err := snapshot.add(nodes[0]); err != nil {
+			return nil, err
+		}
+		snapshot.Nodes = append(snapshot.Nodes, nodes[0])
+		snapshot.files[draftName] = hash([]byte(r.Draft))
+	}
+	p, err := s.plan(w, r.Link, host, version, inv, snapshot)
 	if err != nil {
 		return nil, err
+	}
+	if r.Draft != "" {
+		p.Prepared = true
+		p.finish()
+	}
+	if old != nil && old.Prepared && apply && old.EntryHash != p.EntryHash {
+		return nil, errors.New("入口文件与准备回落时的草稿不一致，请核对文件或先取消准备。")
 	}
 	if _, err = owned(dir, old); err != nil {
 		return nil, err
@@ -281,7 +223,7 @@ func (s Service) gateway(ctx context.Context, state *os.Root, cfg settings, w Wo
 	// replace a different binding with a previously previewed configuration.
 	check := p.Revision
 	if old != nil {
-		check = hash([]byte(check + old.Revision))
+		check = hash([]byte(check + old.Revision + strconv.FormatBool(old.Handoff)))
 	}
 	if old == nil || old.Mapping.WebPort != p.Mapping.WebPort {
 		addr := fmt.Sprintf("127.0.0.1:%d", p.Mapping.WebPort)
@@ -292,16 +234,33 @@ func (s Service) gateway(ctx context.Context, state *os.Root, cfg settings, w Wo
 			l.Close()
 		}
 	}
-	if !apply {
+	p.CanPrepare = r.Draft != "" && old == nil
+	snapshotHash, err := s.preflight(ctx, web, w, &p, inv)
+	if err != nil {
+		return nil, err
+	}
+	info, _ := json.Marshal([]any{p.CanPrepare, p.Affected, p.Warnings, p.Conflict, snapshot.Revision, inv.Websites, inv.Sites})
+	check = hash([]byte(check + snapshotHash + hash(info)))
+	if r.Draft != "" {
+		p.Conflict += " 当前使用草稿，请先保存入口文件。"
+	}
+	if !apply && !prepare {
 		return map[string]any{"preview": p.Preview, "confirmation": check}, nil
 	}
 	if check != r.Revision {
 		return nil, errChanged
 	}
 	if old != nil && old.Revision == p.Revision && old.ConfigHash == p.ConfigHash {
+		if old.Handoff && p.Conflict == "" && apply {
+			old.Handoff = false
+			return nil, persist(state, cfg)
+		}
 		return nil, errors.New("联动配置没有变化。")
 	}
-	if p.Conflict != "" {
+	if prepare && !p.CanPrepare {
+		return nil, errors.New("仅首次迁移可使用已预览的 REALITY 草稿准备本机回落。")
+	}
+	if p.Conflict != "" && !prepare {
 		return nil, errors.New(p.Conflict)
 	}
 	return nil, s.switchWeb(ctx, state, dir, web, cfg, &p)
@@ -318,50 +277,47 @@ func owned(dir *os.Root, active *Active) ([]byte, error) {
 	return data, nil
 }
 
-func (s Service) remove(ctx context.Context, state *os.Root, cfg settings, rev string) error {
-	a := cfg.Active
-	if a == nil || rev != a.Revision {
-		return errChanged
-	}
-	web, err := s.container(ctx, a.WebID, "openresty")
-	if err != nil {
-		return err
-	}
-	dir, host, err := webDirectory(web, a.ConfDir)
-	if err != nil {
-		return err
-	}
-	defer dir.Close()
-	if host != a.HostDir {
-		return errChanged
-	}
-	return s.switchWeb(ctx, state, dir, web, cfg, nil)
-}
-
 func (s Service) switchWeb(ctx context.Context, state, dir *os.Root, web Container, cfg settings, next *plan) error {
 	old := cfg.Active
 	previous, err := owned(dir, old)
 	if err != nil {
 		return err
 	}
+	if old != nil && next != nil && sameRevision(old, &next.Active) {
+		return errChanged
+	}
+	if err = journal(state, old, next, previous); err != nil {
+		return err
+	}
+	retain := false
+	defer func() {
+		if !retain {
+			state.Remove(recoveryFile)
+		}
+	}()
 	if next == nil {
 		if err = dir.Remove(gatewayFile); err != nil {
 			return errFile
 		}
 		cfg.Active = nil
 	} else {
-		base := next.prefix()
-		if err = write(dir, base+".crt", next.chain, private, true); err != nil {
-			return err
-		}
-		if err = write(dir, base+".key", next.key, private, true); err != nil {
-			dir.Remove(base + ".crt")
-			return err
+		for i, pair := range next.pairs {
+			base := next.certBase(i)
+			if err = write(dir, base+".crt", pair.chain, private, true); err != nil {
+				discardCertificates(dir, next.Active, i)
+				return err
+			}
+			if err = write(dir, base+".key", pair.key, private, true); err != nil {
+				dir.Remove(base + ".crt")
+				discardCertificates(dir, next.Active, i)
+				return err
+			}
 		}
 		if err = write(dir, gatewayFile, []byte(next.Config), private, old == nil); err != nil {
 			discardPair(dir, next.Active)
 			return err
 		}
+		next.Applied = time.Now().UnixMilli()
 		cfg.Active = &next.Active
 	}
 	// A client disconnect must not interrupt recovery after files are installed.
@@ -385,9 +341,13 @@ func (s Service) switchWeb(ctx context.Context, state, dir *os.Root, web Contain
 			undo, done := context.WithTimeout(context.Background(), 35*time.Second)
 			defer done()
 			_, rollback = s.reload(undo, web, old)
+			if rollback == nil && old != nil && len(old.Hosts) > 0 {
+				rollback = verifyLive(undo, *old)
+			}
 		}
 		if rollback != nil {
-			return errors.New("OpenResty 恢复未完成，请立即检查专用配置和服务日志。")
+			retain = true
+			return errors.New("OpenResty 恢复未完成，请检查专用配置和服务日志，再从联动页继续恢复。")
 		}
 		if next != nil {
 			discardPair(dir, next.Active)
@@ -400,60 +360,32 @@ func (s Service) switchWeb(ctx context.Context, state, dir *os.Root, web Contain
 	return nil
 }
 
+func (a Active) certBase(i int) string {
+	if len(a.Hosts) == 0 && len(a.Domains) == 0 && len(a.Suspended) == 0 {
+		return a.prefix()
+	}
+	return fmt.Sprintf("%s-%d", a.prefix(), i)
+}
+func discardCertificates(dir *os.Root, a Active, count int) {
+	for i := 0; i < count; i++ {
+		dir.Remove(a.certBase(i) + ".key")
+		dir.Remove(a.certBase(i) + ".crt")
+	}
+}
 func discardPair(dir *os.Root, a Active) {
-	dir.Remove(a.prefix() + ".key")
-	dir.Remove(a.prefix() + ".crt")
+	discardCertificates(dir, a, max(1, len(a.Hosts)))
 }
 
 func (s Service) reload(ctx context.Context, web Container, active *Active) (bool, error) {
-	bin := "nginx"
-	call := func(args ...string) ([]byte, error) {
-		return s.run(ctx, append([]string{"exec", web.ID, bin}, args...)...)
-	}
-	dump, err := call("-T")
+	bin, dump, err := s.nginxDump(ctx, web)
 	if err != nil {
-		bin = "openresty"
-		dump, err = call("-T")
-	}
-	if err != nil {
-		return false, errors.New("OpenResty 校验失败，请检查主配置、已有站点及 HTTP/2 模块。")
+		return false, err
 	}
 	if active != nil && !bytes.Contains(dump, []byte("# configuration file "+path.Join(active.ConfDir, gatewayFile)+":")) {
 		return false, errors.New("OpenResty 未加载所选 conf.d 目录，请检查 include 和挂载。")
 	}
-	if _, err = call("-s", "reload"); err != nil {
+	if _, err = s.run(ctx, "exec", web.ID, bin, "-s", "reload"); err != nil {
 		return true, errors.New("OpenResty 重载失败。")
 	}
 	return true, nil
-}
-
-// Check only the local OpenResty TLS socket, never a proxy client, remote
-// hostname, Xray listener, or any other configuration in the directory.
-func verifyLive(ctx context.Context, a Active) error {
-	addr := fmt.Sprintf("127.0.0.1:%d", a.Mapping.WebPort)
-	for i := 0; i < 12 && ctx.Err() == nil; i++ {
-		time.Sleep(180 * time.Millisecond)
-		conn, err := (&net.Dialer{Timeout: 500 * time.Millisecond}).DialContext(ctx, "tcp4", addr)
-		if err != nil {
-			continue
-		}
-		conn.SetDeadline(time.Now().Add(time.Second))
-		if a.Mapping.ProxyVersion != 0 {
-			fmt.Fprintf(conn, "PROXY TCP4 127.0.0.1 127.0.0.1 55555 %d\r\n", a.Mapping.WebPort)
-		}
-		// Pin the exact leaf selected in the panel, including a self-signed leaf.
-		client := tls.Client(conn, &tls.Config{ServerName: a.Mapping.Domain, MinVersion: tls.VersionTLS13,
-			NextProtos: []string{"h2"}, InsecureSkipVerify: true, VerifyConnection: func(cs tls.ConnectionState) error {
-				if cs.NegotiatedProtocol != "h2" || len(cs.PeerCertificates) == 0 || hash(cs.PeerCertificates[0].Raw) != a.Fingerprint {
-					return errWeb
-				}
-				return cs.PeerCertificates[0].VerifyHostname(a.Mapping.Domain)
-			}})
-		err = client.HandshakeContext(ctx)
-		client.Close()
-		if err == nil {
-			return nil
-		}
-	}
-	return errors.New("OpenResty 回环端口的证书或 HTTP/2 检查未通过。")
 }

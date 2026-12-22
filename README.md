@@ -2,6 +2,8 @@
 
 基于 1Panel 社区版的非官方个人构建，适用于 Linux x86_64。保留官方 HTTP 和 SSL 逻辑。可关联已有 Docker Xray 容器，编辑、生成和导出配置，联动 OpenResty。
 
+当前源码的 Xray 页面分为「检测状态」「配置生成」「OpenResty 联动」。每次生成一个节点文件，支持按网站和别名批量选择回落目标。[操作手册](docs/PERSONAL.md#打开独立分区) · [验证记录](docs/XRAY-NODES.md)
+
 [最新 Release](https://github.com/jklolixxs/1Panel/releases/latest) · [安装、升级与回退手册](docs/PERSONAL.md) · [功能截图](docs/PERSONAL.md#打开独立分区) · [构建与验收](docs/XRAY-BUILD.md)
 
 **全新安装** · 只在未安装 1Panel 的主机上执行。
