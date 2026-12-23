@@ -1,0 +1,201 @@
+name: Release Personal Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag (e.g. v2.6.1-xray.4)'
+        required: true
+        type: string
+      title:
+        description: 'Release title'
+        required: false
+        default: ''
+        type: string
+      base_tag:
+        description: 'Previous personal release tag to reuse installer/KVM assets from'
+        required: false
+        default: 'v2.6.1-xray.3'
+        type: string
+      upstream_base:
+        description: 'Upstream commit SHA for xray-only.patch'
+        required: false
+        default: '6a889e606473884bf3e8f9730584147d9a67efb6'
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    if: github.repository == 'jklolixxs/1Panel'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache-dependency-path: |
+            core/go.sum
+            agent/go.sum
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          node --max-old-space-size=8192 node_modules/vite/bin/vite.js build --mode production
+
+      - name: Build core and agent (linux/amd64)
+        env:
+          GOOS: linux
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          mkdir -p dist-work/out
+          for mod in core agent; do
+            (
+              cd "$mod"
+              sed -i 's/^  mode: dev$/  mode: stable/' cmd/server/conf/app.yaml
+              go build -mod=readonly -buildvcs=false -trimpath -ldflags '-s -w' -o "../dist-work/1panel-$mod" ./cmd/server/main.go
+            )
+          done
+
+      - name: Run Xray Go tests
+        working-directory: core
+        run: go test -count=1 ./custom/xray/...
+
+      - name: Download base release package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ inputs.base_tag }}" \
+            --repo "${{ github.repository }}" \
+            -p "1panel-${{ inputs.base_tag }}-linux-amd64.tar.gz" \
+            -D dist-work \
+            --clobber
+
+      - name: Package release artifacts
+        env:
+          REL_TAG: ${{ inputs.tag }}
+          BASE_TAG: ${{ inputs.base_tag }}
+          UPSTREAM_BASE: ${{ inputs.upstream_base }}
+        run: |
+          git archive --format=tar.gz --prefix="1panel-${REL_TAG}-source/" HEAD > "dist-work/out/1panel-${REL_TAG}-source.tar.gz"
+          if git cat-file -e "${UPSTREAM_BASE}^{commit}" 2>/dev/null; then
+            git diff "${UPSTREAM_BASE}..HEAD" > "dist-work/out/xray-only.patch"
+          else
+            git diff HEAD~1..HEAD > "dist-work/out/xray-only.patch"
+          fi
+          cp custom/installer/quick_start.sh "dist-work/out/1panel-personal.sh"
+          cp custom/release.pub "dist-work/out/release.pub"
+
+          python3 - <<'PY'
+          import hashlib, io, json, os, pathlib, subprocess, tarfile
+
+          tag = os.environ['REL_TAG']
+          base_tag = os.environ['BASE_TAG']
+          w = pathlib.Path('dist-work')
+          out = w / 'out'
+          old = w / f'1panel-{base_tag}-linux-amd64.tar.gz'
+          prefix = f'1panel-{tag}-linux-amd64'
+          sha = lambda b: hashlib.sha256(b).hexdigest()
+
+          with tarfile.open(old) as t:
+              files = {
+                  m.name.split('/', 1)[1]: (m.mode, t.extractfile(m).read())
+                  for m in t
+                  if m.isfile() and '/' in m.name
+              }
+
+          for name in ('1panel-core', '1panel-agent'):
+              data = (w / name).read_bytes()
+              assert data[:4] == b'\x7fELF' and data[18:20] == b'\x3e\x00'
+              files[name] = (0o755, data)
+
+          pctl = files['1pctl'][1]
+          old_ver = f'ORIGINAL_VERSION={base_tag}\n'.encode()
+          new_ver = f'ORIGINAL_VERSION={tag}\n'.encode()
+          if old_ver in pctl:
+              pctl = pctl.replace(old_ver, new_ver)
+          else:
+              import re
+              pctl = re.sub(rb'ORIGINAL_VERSION=[^\n]+\n', new_ver, pctl, count=1)
+          assert f'ORIGINAL_VERSION={tag}'.encode() in pctl.splitlines()
+          files['1pctl'] = (0o755, pctl)
+
+          files['migrate.py'] = (0o755, pathlib.Path('custom/installer/migrate.py').read_bytes())
+          files['START.md'] = (
+              0o644,
+              (
+                  f'# 1Panel {tag} · Linux amd64\n\n'
+                  '已有面板请勿运行 install.sh。请先备份，按对应版本手册执行迁移或回退。\n\n'
+                  f'https://github.com/jklolixxs/1Panel/blob/{tag}/docs/PERSONAL.md\n'
+              ).encode(),
+          )
+
+          commit = subprocess.check_output(['git', 'rev-parse', 'HEAD'], text=True).strip()
+          tree = subprocess.check_output(['git', 'rev-parse', 'HEAD^{tree}'], text=True).strip()
+          mtime = int(subprocess.check_output(['git', 'show', '-s', '--format=%ct', 'HEAD'], text=True).strip())
+          node_ver = subprocess.check_output(['node', '-v'], text=True).strip().lstrip('v')
+          go_ver = subprocess.check_output(['go', 'env', 'GOVERSION'], text=True).strip().lstrip('go')
+
+          meta = json.loads(files['source.json'][1])
+          meta.update(
+              build=tag,
+              sourceTree=tree,
+              commit=commit,
+              patchSHA256=sha((out / 'xray-only.patch').read_bytes()),
+              installerSubstitution=f'ORIGINAL_VERSION={tag}',
+              node=node_ver,
+              go=go_ver,
+              buildHost='linux/amd64 (github-actions)',
+          )
+          files['source.json'] = (0o644, (json.dumps(meta, indent=2) + '\n').encode())
+          files['FILES.sha256'] = (
+              0o644,
+              ''.join(f'{sha(b)}  {n}\n' for n, (_, b) in sorted(files.items()) if n != 'FILES.sha256').encode(),
+          )
+
+          tar_path = out / f'{prefix}.tar.gz'
+          with tarfile.open(tar_path, 'w:gz', compresslevel=5) as t:
+              for n, (mode, b) in sorted(files.items()):
+                  info = tarfile.TarInfo(f'{prefix}/{n}')
+                  info.mode = mode
+                  info.size = len(b)
+                  info.mtime = mtime
+                  t.addfile(info, io.BytesIO(b))
+
+          manifest = ''.join(
+              f'{sha((out / n).read_bytes())}  {n}\n'
+              for n in [f'{prefix}.tar.gz', f'1panel-{tag}-source.tar.gz', 'xray-only.patch', '1panel-personal.sh']
+          )
+          (out / 'SHA256SUMS').write_bytes(manifest.encode())
+          PY
+
+      - name: Create draft release and upload assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REL_TAG: ${{ inputs.tag }}
+          REL_TITLE: ${{ inputs.title }}
+        run: |
+          TITLE="${REL_TITLE:-1Panel ${REL_TAG}}"
+          gh release delete "$REL_TAG" --repo "${{ github.repository }}" --yes 2>/dev/null || true
+          gh release create "$REL_TAG" \
+            dist-work/out/* \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "$TITLE" \
+            --notes "由 GitHub Actions 自动构建（草稿，待离线签名后发布）。" \
+            --draft
