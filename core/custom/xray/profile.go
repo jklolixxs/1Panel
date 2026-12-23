@@ -1,6 +1,7 @@
 package xray
 
 import (
+	"bytes"
 	"crypto/ecdh"
 	"crypto/rand"
 	_ "embed"
@@ -69,36 +70,42 @@ var protocols = func() []Protocol {
 }()
 
 type Identity struct {
-	Name    string `json:"name"`
-	Value   string `json:"value"` // UUID, password or a peer's public key
-	Address string `json:"address"`
+	Name     string `json:"name"`
+	Value    string `json:"value"` // UUID, password or a peer's public key
+	Address  string `json:"address"`
+	Password string `json:"password,omitempty"` // TUIC also uses a UUID.
 }
 
 type GenerateRequest struct {
-	Protocol       string     `json:"protocol"`
-	Tag            string     `json:"tag"`
-	Listen         string     `json:"listen"`
-	Port           int        `json:"port"`
-	Clients        []Identity `json:"clients"`
-	Network        string     `json:"network"`
-	Security       string     `json:"security"`
-	Vision         bool       `json:"vision"`
-	Encryption     bool       `json:"encryption"`
-	Domain         string     `json:"domain"`
-	Target         string     `json:"target"`
-	TargetPort     int        `json:"targetPort"`
-	Xver           int        `json:"xver"`
-	Path           string     `json:"path"`
-	Mode           string     `json:"mode"`
-	Certificate    string     `json:"certificate"`
-	Key            string     `json:"key"`
-	Method         string     `json:"method"`
-	AllowedNetwork string     `json:"allowedNetwork"`
-	UDP            bool       `json:"udp"`
-	Address        string     `json:"address"`
-	MTU            int        `json:"mtu"`
-	Device         string     `json:"device"`
-	Folder         string     `json:"folder"`
+	Protocol         string     `json:"protocol"`
+	Tag              string     `json:"tag"`
+	Listen           string     `json:"listen"`
+	Port             int        `json:"port"`
+	Clients          []Identity `json:"clients"`
+	Network          string     `json:"network"`
+	Security         string     `json:"security"`
+	Vision           bool       `json:"vision"`
+	Encryption       bool       `json:"encryption"`
+	PrivateKey       string     `json:"privateKey,omitempty"`
+	ShortID          string     `json:"shortId,omitempty"`
+	Decryption       string     `json:"decryption,omitempty"`
+	ClientEncryption string     `json:"-"`
+	ServiceSecret    string     `json:"serviceSecret,omitempty"`
+	Domain           string     `json:"domain"`
+	Target           string     `json:"target"`
+	TargetPort       int        `json:"targetPort"`
+	Xver             int        `json:"xver"`
+	Path             string     `json:"path"`
+	Mode             string     `json:"mode"`
+	Certificate      string     `json:"certificate"`
+	Key              string     `json:"key"`
+	Method           string     `json:"method"`
+	AllowedNetwork   string     `json:"allowedNetwork"`
+	UDP              bool       `json:"udp"`
+	Address          string     `json:"address"`
+	MTU              int        `json:"mtu"`
+	Device           string     `json:"device"`
+	Folder           string     `json:"folder"`
 }
 
 type Generated struct {
@@ -106,7 +113,46 @@ type Generated struct {
 	Filename   string `json:"filename"`
 	Target     string `json:"target"`
 	PublicKey  string `json:"publicKey,omitempty"`
+	ShortID    string `json:"shortId,omitempty"`
 	Encryption string `json:"encryption,omitempty"`
+}
+
+// The original encryption boolean and the optional client credential share
+// the wire name. A nonempty credential also enables VLESS Encryption.
+func (r *GenerateRequest) UnmarshalJSON(data []byte) error {
+	type request GenerateRequest
+	var input struct {
+		request
+		Encryption json.RawMessage `json:"encryption"`
+	}
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.DisallowUnknownFields()
+	if err := d.Decode(&input); err != nil {
+		return err
+	}
+	if len(input.Encryption) > 0 {
+		if input.Encryption[0] == '"' {
+			if err := json.Unmarshal(input.Encryption, &input.ClientEncryption); err != nil {
+				return err
+			}
+			input.request.Encryption = input.ClientEncryption != ""
+		} else if err := json.Unmarshal(input.Encryption, &input.request.Encryption); err != nil {
+			return err
+		}
+	}
+	*r = GenerateRequest(input.request)
+	return nil
+}
+
+func (r GenerateRequest) MarshalJSON() ([]byte, error) {
+	type request GenerateRequest
+	if r.ClientEncryption == "" {
+		return json.Marshal(request(r))
+	}
+	return json.Marshal(struct {
+		request
+		Encryption string `json:"encryption,omitempty"`
+	}{request(r), r.ClientEncryption})
 }
 
 var (
@@ -190,6 +236,9 @@ func (r GenerateRequest) validate(panelPort int) (Protocol, error) {
 		if !clientName.MatchString(c.Name) || names[name] {
 			return spec, errors.New("客户端名称须唯一，限 48 个英文字母、数字或 _ . @ + -。")
 		}
+		if c.Password != "" && (r.Protocol != "tuic" || len(c.Password) > 256 || strings.ContainsAny(c.Password, "\x00\r\n")) {
+			return spec, errors.New("TUIC 客户端密码无效。")
+		}
 		names[name] = true
 		if c.Value != "" {
 			value := c.Value
@@ -218,16 +267,132 @@ func keyPair(enc *base64.Encoding) (string, string, error) {
 	return enc.EncodeToString(k.Bytes()), enc.EncodeToString(k.PublicKey().Bytes()), nil
 }
 
-func (r GenerateRequest) stream(g *Generated) (object, error) {
+const (
+	vlessDecryption = "mlkem768x25519plus.native.600s."
+	vlessEncryption = "mlkem768x25519plus.native.0rtt."
+)
+
+type generatedKeys struct {
+	PrivateKey string `json:"privateKey,omitempty"`
+	PublicKey  string `json:"publicKey,omitempty"`
+	Decryption string `json:"decryption,omitempty"`
+	Encryption string `json:"encryption,omitempty"`
+}
+
+func keygen(kind string) (generatedKeys, error) {
+	enc := base64.RawURLEncoding
+	switch kind {
+	case "x25519", "vless-encryption":
+	case "wireguard", "amneziawg":
+		enc = base64.StdEncoding
+	default:
+		return generatedKeys{}, errors.New("不支持的密钥类型。")
+	}
+	secret, public, err := keyPair(enc)
+	if err != nil {
+		return generatedKeys{}, err
+	}
+	if kind == "vless-encryption" {
+		return generatedKeys{Decryption: vlessDecryption + secret, Encryption: vlessEncryption + public}, nil
+	}
+	return generatedKeys{PrivateKey: secret, PublicKey: public}, nil
+}
+
+func publicFromPrivate(private string, enc *base64.Encoding) (string, error) {
+	raw, err := enc.Strict().DecodeString(private)
+	if err != nil || len(raw) != 32 || enc.EncodeToString(raw) != private || bytes.Equal(raw, make([]byte, 32)) {
+		return "", errors.New("私钥格式无效，请填写此协议使用的 32 字节 Base64 私钥。")
+	}
+	key, err := ecdh.X25519().NewPrivateKey(raw)
+	if err != nil {
+		return "", errors.New("私钥无效。")
+	}
+	return enc.EncodeToString(key.PublicKey().Bytes()), nil
+}
+
+func (r GenerateRequest) credentials() (generatedKeys, error) {
+	var keys generatedKeys
+	if r.ShortID != "" {
+		if _, err := hex.DecodeString(r.ShortID); r.Security != "reality" || err != nil || len(r.ShortID) > 16 {
+			return keys, errors.New("REALITY Short ID 需要 2 至 16 位偶数长度的十六进制字符。")
+		}
+	}
+	if r.PrivateKey != "" {
+		enc := base64.RawURLEncoding
+		switch {
+		case r.Security == "reality":
+		case r.Protocol == "wireguard" || r.Protocol == "amneziawg":
+			enc = base64.StdEncoding
+		default:
+			return keys, errors.New("当前协议不支持设置私钥。")
+		}
+		public, err := publicFromPrivate(r.PrivateKey, enc)
+		if err != nil {
+			return keys, err
+		}
+		keys.PrivateKey, keys.PublicKey = r.PrivateKey, public
+	}
+	if r.Decryption != "" || r.ClientEncryption != "" {
+		private, ok := strings.CutPrefix(r.Decryption, vlessDecryption)
+		if !r.Encryption || r.Protocol != "vless" || !ok {
+			return keys, errors.New("请填写有效的 VLESS decryption，可留空自动生成配对凭据。")
+		}
+		public, err := publicFromPrivate(private, base64.RawURLEncoding)
+		if err != nil || (r.ClientEncryption != "" && r.ClientEncryption != vlessEncryption+public) {
+			return keys, errors.New("VLESS decryption 与 encryption 无效或不匹配。")
+		}
+		keys.Decryption, keys.Encryption = r.Decryption, vlessEncryption+public
+	}
+	return keys, nil
+}
+
+func (r GenerateRequest) validateServiceSecret() error {
+	if r.ServiceSecret == "" {
+		return nil
+	}
+	switch {
+	case r.Protocol == "mtproto":
+		if raw, err := hex.DecodeString(r.ServiceSecret); err == nil && len(raw) == 16 {
+			return nil
+		}
+	case r.Protocol == "shadowsocks" && len(r.Clients) > 1 && strings.HasPrefix(r.Method, "2022-"):
+		size := 32
+		if strings.Contains(r.Method, "128") {
+			size = 16
+		}
+		if raw, err := base64.StdEncoding.Strict().DecodeString(r.ServiceSecret); err == nil && len(raw) == size && base64.StdEncoding.EncodeToString(raw) == r.ServiceSecret {
+			return nil
+		}
+	}
+	return errors.New("服务端密钥与协议或加密方法不匹配。")
+}
+
+func replaceConfigValue(content, name, value string) string {
+	prefix := "\n" + name + " = "
+	before, rest, ok := strings.Cut(content, prefix)
+	if !ok {
+		return content
+	}
+	_, after, _ := strings.Cut(rest, "\n")
+	return before + prefix + value + "\n" + after
+}
+
+func (r GenerateRequest) stream(g *Generated, keys generatedKeys) (object, error) {
 	s := object{"network": r.Network, "security": r.Security}
 	switch r.Security {
 	case "reality":
-		secret, pub, err := keyPair(base64.RawURLEncoding)
-		if err != nil {
-			return nil, err
+		if keys.PrivateKey == "" {
+			var err error
+			keys, err = keygen("x25519")
+			if err != nil {
+				return nil, err
+			}
 		}
-		g.PublicKey = pub
-		s["realitySettings"] = object{"target": net.JoinHostPort(r.Target, strconv.Itoa(r.TargetPort)), "xver": r.Xver, "serverNames": []string{r.Domain}, "privateKey": secret, "shortIds": []string{hex.EncodeToString(randomBytes(8))}}
+		g.PublicKey, g.ShortID = keys.PublicKey, r.ShortID
+		if g.ShortID == "" {
+			g.ShortID = hex.EncodeToString(randomBytes(8))
+		}
+		s["realitySettings"] = object{"target": net.JoinHostPort(r.Target, strconv.Itoa(r.TargetPort)), "xver": r.Xver, "serverNames": []string{r.Domain}, "privateKey": keys.PrivateKey, "shortIds": []string{g.ShortID}}
 	case "tls":
 		tls := object{"certificates": []object{{"certificateFile": r.Certificate, "keyFile": r.Key}}}
 		if r.Domain != "" {
@@ -297,17 +462,54 @@ func Generate(r GenerateRequest, panelPort int) (Generated, error) {
 	if r.Listen == "" {
 		r.Listen = "127.0.0.1"
 	}
+	if r.Decryption != "" || r.ClientEncryption != "" {
+		r.Encryption = true
+	}
 	spec, err := r.validate(panelPort)
 	if err != nil {
 		return Generated{}, err
 	}
-	g := Generated{Target: spec.Target, Filename: fmt.Sprintf("%s.%s", r.Tag, spec.Ext)}
-	if spec.Target != "Xray" {
-		return r.external(g)
-	}
-	settings, err := r.settings(&g)
+	keys, err := r.credentials()
 	if err != nil {
 		return Generated{}, err
+	}
+	if err = r.validateServiceSecret(); err != nil {
+		return Generated{}, err
+	}
+	g := Generated{Target: spec.Target, Filename: fmt.Sprintf("%s.%s", r.Tag, spec.Ext)}
+	if spec.Target != "Xray" {
+		g, err = r.external(g)
+		if err != nil {
+			return g, err
+		}
+		if r.Protocol == "amneziawg" && keys.PrivateKey != "" {
+			g.Content = replaceConfigValue(g.Content, "PrivateKey", keys.PrivateKey)
+			g.PublicKey = keys.PublicKey
+		}
+		if r.Protocol == "mtproto" && r.ServiceSecret != "" {
+			g.Content = replaceConfigValue(g.Content, "secret", strconv.Quote("ee"+r.ServiceSecret+hex.EncodeToString([]byte(r.Domain))))
+		}
+		if r.Protocol == "tuic" {
+			return r.renderTUICPasswords(g)
+		}
+		return g, nil
+	}
+	settingsRequest := r
+	if keys.Decryption != "" {
+		settingsRequest.Encryption = false // The supplied pair replaces the automatic pair.
+	}
+	settings, err := settingsRequest.settings(&g)
+	if err != nil {
+		return Generated{}, err
+	}
+	if keys.Decryption != "" {
+		settings["decryption"], g.Encryption = keys.Decryption, keys.Encryption
+	}
+	if r.Protocol == "wireguard" && keys.PrivateKey != "" {
+		settings["secretKey"], g.PublicKey = keys.PrivateKey, keys.PublicKey
+	}
+	if r.Protocol == "shadowsocks" && r.ServiceSecret != "" {
+		settings["password"] = r.ServiceSecret
 	}
 	in := object{"protocol": r.Protocol, "tag": r.Tag, "settings": settings}
 	if r.Protocol != "tun" {
@@ -315,7 +517,7 @@ func Generate(r GenerateRequest, panelPort int) (Generated, error) {
 		in["port"] = r.Port
 	}
 	if r.Network != "" {
-		stream, err := r.stream(&g)
+		stream, err := r.stream(&g, keys)
 		if err != nil {
 			return Generated{}, err
 		}

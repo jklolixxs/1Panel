@@ -1,11 +1,45 @@
 package xray
 
 import (
+	"encoding/json"
 	"fmt"
 	"path"
 	"regexp"
 	"strings"
 )
+
+func (r GenerateRequest) renderTUICPasswords(g Generated) (Generated, error) {
+	var cfg struct {
+		Inbounds []json.RawMessage `json:"inbounds"`
+	}
+	if err := json.Unmarshal([]byte(g.Content), &cfg); err != nil {
+		return Generated{}, err
+	}
+	var inbound map[string]json.RawMessage
+	if err := json.Unmarshal(cfg.Inbounds[0], &inbound); err != nil {
+		return Generated{}, err
+	}
+	var users []map[string]string
+	if err := json.Unmarshal(inbound["users"], &users); err != nil {
+		return Generated{}, err
+	}
+	changed := false
+	for i, c := range r.Clients {
+		if c.Password != "" {
+			users[i]["password"] = c.Password
+			changed = true
+		}
+	}
+	if !changed {
+		return g, nil
+	}
+	data, err := json.Marshal(users)
+	if err != nil {
+		return Generated{}, err
+	}
+	inbound["users"] = data
+	return g.withJSON(object{"inbounds": []any{inbound}})
+}
 
 // All variable components below are validated literals: IP ports, exact
 // DNS names, restricted URI paths, a mounted directory and digest-based stems.

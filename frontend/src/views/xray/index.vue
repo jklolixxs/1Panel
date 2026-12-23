@@ -53,7 +53,13 @@
                                     :sync-error="syncError"
                                     @directory="change"
                                     @refresh="reload()"
-                                    @files="filesVisible = true"
+                                    :checking="checking"
+                                    :can-check="canCheck"
+                                    :verified-file="verifiedFile"
+                                    @create="create"
+                                    @check="checkFile"
+                                    @restore="open($event, true)"
+                                    @link-node="linkNode"
                                     @generate="tab = 'generate'"
                                     @gateway="tab = 'web'"
                                     @edit="open"
@@ -87,16 +93,9 @@
                     <el-tab-pane label="OpenResty 联动" name="web" lazy>
                         <Gateway
                             v-if="page"
-                            :key="
-                                [
-                                    workspace?.token,
-                                    page.active?.revision,
-                                    !!page.active?.handoff,
-                                    selectionVersion,
-                                ].join('/')
-                            "
+                            :key="[workspace?.token, selectionVersion].join('/')"
                             :page="page"
-                            :preset="gatewayFile"
+                            :preset="gatewayNode"
                             :draft="draft"
                             :visible="tab === 'web'"
                             @generate="tab = 'generate'"
@@ -107,77 +106,9 @@
                 </el-tabs>
             </template>
         </LayoutContent>
-        <el-drawer v-model="filesVisible" title="配置文件管理" size="min(960px,100%)" destroy-on-close>
-            <template v-if="workspace">
-                <p class="wrap hint">宿主机路径 {{ workspace.hostPath }}</p>
-                <div class="buttons toolbar">
-                    <el-button v-if="!workspace.single && !workspace.grouped" type="primary" @click="create">
-                        新建配置
-                    </el-button>
-                    <el-button
-                        :type="workspace.single ? 'primary' : 'default'"
-                        @click="
-                            filesVisible = false;
-                            tab = 'generate';
-                        "
-                    >
-                        生成配置
-                    </el-button>
-                    <el-button @click="reload()">刷新文件</el-button>
-                    <span v-if="syncError" class="hint">同步失败，保留上次结果。</span>
-                    <span class="hint">
-                        {{
-                            workspace.grouped ? directoryHint(workspace) : '直接编辑宿主机文件。保存后请单独确认重启。'
-                        }}
-                    </span>
-                </div>
-                <el-table :data="workspace.files" empty-text="未找到配置文件，可新建文件或更换路径" row-key="name">
-                    <el-table-column label="文件名" min-width="232">
-                        <template #default="{ row }">
-                            <span class="wrap" v-if="row.pending">{{ row.name }}</span>
-                            <el-button v-else type="primary" link class="file-name" @click="open(row)">
-                                {{ row.name }}
-                            </el-button>
-                        </template>
-                    </el-table-column>
-                    <el-table-column label="大小" min-width="94">
-                        <template #default="{ row }">
-                            {{ row.size < 1024 ? row.size + ' B' : (row.size / 1024).toFixed(1) + ' KB' }}
-                        </template>
-                    </el-table-column>
-                    <el-table-column label="最后修改" min-width="176">
-                        <template #default="{ row }">{{ time(row.modified) }}</template>
-                    </el-table-column>
-                    <el-table-column label="备份" width="96">
-                        <template #default="{ row }">{{ row.backup ? '可恢复' : '—' }}</template>
-                    </el-table-column>
-                    <el-table-column label="操作" fixed="right" width="206">
-                        <template #default="{ row }">
-                            <el-tag v-if="row.pending" type="warning">{{ pendingLabel(workspace, row) }}</el-tag>
-                            <el-button v-else type="primary" link @click="open(row)">编辑</el-button>
-                            <el-button
-                                v-if="!row.pending && current?.state === 'running' && !offlineFiles.has(row.name)"
-                                link
-                                type="primary"
-                                :loading="checking === row.name"
-                                :disabled="!!checking"
-                                @click="checkFile(row.name)"
-                            >
-                                {{ verifiedFile(row) ? '校验通过' : '校验' }}
-                            </el-button>
-                            <el-button type="primary" v-if="row.backup" link @click="open(row, true)">
-                                恢复上一版
-                            </el-button>
-                        </template>
-                    </el-table-column>
-                </el-table>
-                <p v-if="workspace.directBind || workspace.individual" class="hint">
-                    单文件挂载在容器重启后重新加载。若仍为旧版本，请通过原 Compose 项目重新创建容器。
-                </p>
-            </template>
-        </el-drawer>
         <el-drawer
             v-model="editing"
+            class="xray-editor"
             :title="edit.revision ? '编辑配置' : '新建配置'"
             size="min(900px, 100%)"
             destroy-on-close
@@ -196,6 +127,7 @@
             <el-alert
                 v-if="plain"
                 type="warning"
+                show-icon
                 :closable="false"
                 title="当前面板使用 HTTP。配置可能包含密钥，请仅在可信网络中操作。"
             />
@@ -221,7 +153,7 @@
 </template>
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, onActivated, onDeactivated, reactive, ref, watch } from 'vue';
-import { changedFiles, directoryHint, pendingLabel } from './directory';
+import { changedFiles } from './directory';
 import { onBeforeRouteLeave } from 'vue-router';
 import { Refresh } from '@element-plus/icons-vue';
 import Status from './status.vue';
@@ -234,18 +166,17 @@ import {
     listFiles,
     post,
     stateName,
-    time,
     type Draft,
     type Page,
     type ConfigFile,
     type Document,
+    type NodeRef,
 } from './api';
 import Bind from './bind.vue';
 import Generator from './generator.vue';
 import Gateway from './gateway.vue';
 
 const tab = ref('files');
-const filesVisible = ref(false);
 const checking = ref('');
 const checked = ref<Record<string, string>>({});
 const checkedKey = (file: ConfigFile) =>
@@ -261,20 +192,27 @@ const offlineFiles = computed(() => {
     }
     return skipped;
 });
+const canCheck = (name: string) =>
+    current.value?.state === 'running' &&
+    !offlineFiles.value.has(name) &&
+    !!workspace.value?.files.some((file) => file.name === name && !file.pending);
 const createdCanLink = computed(() => page.value?.report?.nodes.some((n) => n.file === created.value?.name && n.role));
 function previewDraft(value: Draft) {
     draft.value = value;
-    gatewayFile.value = '';
+    gatewayNode.value = undefined;
     selectionVersion.value++;
     tab.value = 'web';
 }
 async function checkFile(name: string) {
-    if (!workspace.value || checking.value) return;
+    if (!workspace.value || checking.value || !canCheck(name)) return;
+    const token = workspace.value.token;
+    const inspected = workspace.value.files.find((item) => item.name === name)!;
+    const key = checkedKey(inspected);
     checking.value = name;
     try {
-        await post('check', { edit: { token: workspace.value.token, name } });
+        await post('check', { edit: { token, name } });
         const file = workspace.value?.files.find((item) => item.name === name);
-        if (file) checked.value[name] = checkedKey(file);
+        if (file && checkedKey(file) === key) checked.value[name] = key;
         MsgSuccess(name + ' 已通过容器内核单文件校验');
     } finally {
         checking.value = '';
@@ -285,7 +223,7 @@ const page = ref<Page>();
 const version = ref(0);
 const selectionVersion = ref(0);
 const created = ref<{ token: string; name: string }>();
-const gatewayFile = ref('');
+const gatewayNode = ref<NodeRef>();
 const error = ref('');
 const loading = ref(false),
     binding = ref(false),
@@ -309,7 +247,7 @@ let refreshId = 0;
 const canSync = () =>
     timer !== undefined &&
     !document.hidden &&
-    (tab.value === 'files' || filesVisible.value) &&
+    tab.value === 'files' &&
     !loading.value &&
     !binding.value &&
     !editing.value &&
@@ -361,7 +299,7 @@ function stopSync() {
     document.removeEventListener('visibilitychange', syncFiles);
     window.removeEventListener('focus', syncFiles);
 }
-watch([tab, editing, binding, filesVisible], () => {
+watch([tab, editing, binding], () => {
     if (!loading.value) syncFiles();
 });
 onActivated(startSync);
@@ -369,7 +307,6 @@ onDeactivated(stopSync);
 async function reload() {
     refreshId++;
     loading.value = true;
-    gatewayFile.value = '';
     created.value = undefined;
     try {
         const fresh = (await overview()).data;
@@ -403,8 +340,13 @@ async function generated(name: string, token: string) {
 }
 function linkGenerated() {
     if (!created.value || created.value.token !== workspace.value?.token) return;
-    gatewayFile.value = created.value.name;
+    const node = page.value?.report?.nodes.find((n) => n.file === created.value?.name && n.role);
+    if (node) linkNode(node);
     created.value = undefined;
+}
+function linkNode({ file, tag }: NodeRef) {
+    draft.value = undefined;
+    gatewayNode.value = { file, tag };
     selectionVersion.value++;
     tab.value = 'web';
 }
@@ -465,9 +407,10 @@ async function open(file: ConfigFile | string, restore = false) {
     }
 }
 function create() {
+    if (!workspace.value || workspace.value.single || workspace.value.grouped) return;
     reset();
     edit.content = '{\n  \n}\n';
-    edit.token = workspace.value!.token;
+    edit.token = workspace.value.token;
     editing.value = true;
 }
 async function save() {
@@ -555,22 +498,12 @@ code {
 .xray :deep(h3) {
     font-size: 15px;
     font-weight: 600;
-    margin: 10px 0 22px;
-}
-.toolbar {
-    margin: 18px 0;
 }
 .suggestion {
     padding: 8px 12px;
     margin-bottom: 12px;
     background: var(--el-color-primary-light-9);
     border-radius: 4px;
-}
-.file-name {
-    max-width: 100%;
-    white-space: normal;
-    text-align: left;
-    overflow-wrap: anywhere;
 }
 .xray :deep(.pair) {
     display: grid;
@@ -579,6 +512,9 @@ code {
 }
 .xray :deep(.el-tabs__item) {
     font-size: 14px;
+}
+.xray :deep(.el-tabs__content) {
+    overflow: visible;
 }
 @media (max-width: 650px) {
     .xray :deep(.pair) {
@@ -593,3 +529,4 @@ code {
     }
 }
 </style>
+<style src="./theme.css"></style>

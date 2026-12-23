@@ -53,6 +53,7 @@ type Service struct {
 	testInput   func(context.Context, []byte, ...string) ([]byte, error)
 }
 type Request struct {
+	Kind     string          `json:"kind,omitempty"`
 	Snapshot string          `json:"snapshot"`
 	Draft    string          `json:"draft"`
 	Binding  Binding         `json:"binding"`
@@ -237,6 +238,9 @@ func (s Service) reassociate(ctx context.Context, cfg settings, w Workspace, rev
 func (s Service) Handle(ctx context.Context, op string, r Request) (any, error) {
 	if op == "inventory" {
 		return s.Inventory()
+	}
+	if op == "keygen" || op == "generate" && r.Kind != "" && r.Generate.Protocol == "" {
+		return keygen(r.Kind)
 	}
 	if op == "generate" {
 		return Generate(r.Generate, s.PanelPort)

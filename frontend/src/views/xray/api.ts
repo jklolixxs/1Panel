@@ -152,7 +152,16 @@ export type Page = {
         revision: string;
     };
 };
-export type Generated = { content: string; filename: string; target: string; publicKey?: string; encryption?: string };
+export type Generated = {
+    content: string;
+    filename: string;
+    target: string;
+    publicKey?: string;
+    shortId?: string;
+    encryption?: string;
+};
+export type KeyKind = 'x25519' | 'vless-encryption' | 'wireguard' | 'amneziawg';
+export type KeyPair = { privateKey: string; publicKey: string; decryption: string; encryption: string };
 export type Draft = { content: string; tag: string; domain: string; webPort: number };
 export const endpoint = (ip: string, port: number) => (ip.includes(':') ? '[' + ip + ']:' + port : ip + ':' + port);
 export const networkLabel = (key: string) =>
@@ -173,6 +182,8 @@ export const overview = (silent = false) =>
 export const listFiles = () => http.get<Workspace>(api + '/files', {}, { timeout: 15000, errorMessageMode: 'manual' });
 export const post = async <T = void>(op: string, data: object) =>
     (await http.post<T>(api + '/' + op, data, 130000)).data;
+// The existing authenticated route also dispatches stateless key generation by kind.
+export const keygen = (kind: KeyKind) => post<Partial<KeyPair>>('generate', { kind });
 export const confirm = async (title: string, content: string, label: string) =>
     ElMessageBox.confirm(content, title, {
         type: 'warning',

@@ -21,6 +21,7 @@
             </el-radio-group>
             <el-input
                 v-model.trim="binding.path"
+                class="xray-mono"
                 clearable
                 :placeholder="binding.host ? '/opt/proxy/xray' : '/etc/xray 或 /etc/xray/config.json'"
             />
@@ -28,7 +29,11 @@
         </el-form-item>
         <div v-for="dir in selected?.directories" :key="dir.destination" class="dir-choice">
             <div>
-                <strong class="wrap">{{ dir.source }} → {{ dir.destination }}</strong>
+                <strong class="wrap">
+                    <code>{{ dir.source }}</code>
+                    →
+                    <code>{{ dir.destination }}</code>
+                </strong>
                 <div class="hint">
                     {{ dir.individual ? '逐个挂载' : '启动参数指定' }} · {{ dir.count }} 个文件参与检测
                 </div>
@@ -40,12 +45,12 @@
             <el-table :data="selected.mounts" size="small">
                 <el-table-column label="宿主机路径" min-width="165">
                     <template #default="{ row }">
-                        <span class="wrap">{{ row.source }}</span>
+                        <code class="wrap">{{ row.source }}</code>
                     </template>
                 </el-table-column>
                 <el-table-column label="容器内路径" min-width="140">
                     <template #default="{ row }">
-                        <span class="wrap">{{ row.destination }}</span>
+                        <code class="wrap">{{ row.destination }}</code>
                     </template>
                 </el-table-column>
                 <el-table-column label="权限" width="60">
@@ -65,7 +70,11 @@
                 show-icon
                 :title="'已识别 ' + result.files.length + ' 个配置文件'"
             />
-            <div v-if="!result.grouped" class="hint wrap">{{ result.hostPath }} → {{ result.path }}</div>
+            <div v-if="!result.grouped" class="hint wrap">
+                <code>{{ result.hostPath }}</code>
+                →
+                <code>{{ result.path }}</code>
+            </div>
             <div v-if="page.active && page.binding.id !== result.id" class="hint">
                 仅在原容器已移除、挂载路径和联动入站未变时，可保留现有联动。重新关联后请核对本机 443。
             </div>

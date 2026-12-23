@@ -1,0 +1,66 @@
+.xray,
+.xray-editor,
+.xray-dialog {
+    --xray-mono: ui-monospace, SFMono-Regular, Consolas, 'Liberation Mono', Menlo, monospace;
+    --xray-warning-ink: color-mix(in srgb, var(--el-color-warning-dark-2) 62%, var(--el-text-color-primary));
+}
+
+html.dark :is(.xray, .xray-editor, .xray-dialog) {
+    --xray-warning-ink: var(--el-color-warning-light-3, var(--el-color-warning-light-5));
+}
+
+.xray :is(code, pre, .xray-mono, .xray-mono input, .xray-mono .el-select__selected-item),
+.xray-editor .cm-scroller,
+.xray-dialog code {
+    font-family: var(--xray-mono);
+}
+
+:is(.xray, .xray-dialog) code {
+    overflow-wrap: anywhere;
+}
+
+.xray .el-tag {
+    background-color: var(--el-fill-color-light);
+    border-color: var(--el-border-color);
+    color: var(--xray-tag-ink, var(--el-text-color-regular));
+}
+
+.xray .el-tag--success {
+    --xray-tag-ink: color-mix(in srgb, var(--el-color-success) 52%, var(--el-text-color-primary));
+}
+
+.xray .el-tag--danger {
+    --xray-tag-ink: color-mix(in srgb, var(--el-color-danger) 50%, var(--el-text-color-primary));
+}
+
+.xray .el-tag--warning {
+    --xray-tag-ink: var(--xray-warning-ink);
+}
+
+.xray .warning,
+:is(.xray, .xray-editor) .el-alert--warning.is-light :is(.el-alert__title, .el-alert__description, .el-alert__icon) {
+    color: var(--xray-warning-ink);
+}
+
+.xray .warning {
+    font-size: 13px;
+}
+
+.xray .row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 12px;
+}
+
+.xray .row-actions .el-button + .el-button {
+    margin-left: 0;
+}
+
+.xray .generator .el-input-group__append .el-button:not(.is-disabled):not(.is-loading) {
+    color: var(--el-text-color-regular);
+}
+
+.xray .generator .el-input-group__append .el-button:not(.is-disabled):not(.is-loading):is(:hover, :focus-visible) {
+    color: var(--el-color-primary);
+}
