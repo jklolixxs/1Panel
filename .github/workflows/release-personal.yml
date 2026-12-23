@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag (e.g. v2.6.1-xray.4)'
+        description: 'Release tag (e.g. v2.6.1-xray.5)'
         required: true
         type: string
       title:
@@ -15,7 +15,7 @@ on:
       base_tag:
         description: 'Previous personal release tag to reuse installer/KVM assets from'
         required: false
-        default: 'v2.6.1-xray.3'
+        default: 'v2.6.1-xray.4'
         type: string
       upstream_base:
         description: 'Upstream commit SHA for xray-only.patch'
@@ -78,6 +78,9 @@ jobs:
       - name: Run Xray Go tests
         working-directory: core
         run: go test -count=1 ./custom/xray/...
+
+      - name: Test personal upgrade version checks
+        run: python3 -m unittest discover -s custom/installer -p 'test_*.py'
 
       - name: Download base release package
         env:

@@ -13,7 +13,7 @@ usage() {
 校验下载    bash 1panel-personal.sh --verify
 
 只支持 Linux x86_64。默认基础目录 /opt，可在安装时指定 --install-dir /绝对路径。
-升级仅接受发行包迁移工具支持的版本，请先独立备份。--check 不会替换程序。
+升级个人版到当前最新签名发行版，并支持列出的旧版迁移。请先独立备份。--check 不会替换程序。
 HELP
 }
 
@@ -135,7 +135,7 @@ case $mode in
             --configure-accelerator n --replace-daemon-json n
         ;;
     check|upgrade)
-        if cmp -s 1panel-core /usr/local/bin/1panel-core && cmp -s 1panel-agent /usr/local/bin/1panel-agent; then
+        if cmp -s 1panel-core /usr/local/bin/1panel-core && cmp -s 1panel-agent /usr/local/bin/1panel-agent && grep -Fxq "ORIGINAL_VERSION=$version" /usr/local/bin/1pctl; then
             echo "已是最新版本 $version，无需升级。"
             exit 0
         fi

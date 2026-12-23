@@ -21,6 +21,7 @@ PKG = Path(__file__).resolve().parent
 BIN = Path("/usr/local/bin")
 NAMES = ("1panel-core", "1panel-agent", "1pctl")
 LEGACY = "v2.6.1-custom.1"
+PERSONAL_VERSION = re.compile(r"^v([0-9]+)\.([0-9]+)\.([0-9]+)-xray\.([0-9]+)$")
 # v2.6.1-xray.1 used the stock version string. Identify both installed
 # executables by their signed release hashes before allowing migration.
 XRAY_BUILDS = {
@@ -43,13 +44,33 @@ def require(condition, message):
         raise RuntimeError(message)
 
 
-def check_source(version):
+def version_key(version):
+    match = PERSONAL_VERSION.fullmatch(version)
+    require(match is not None, "当前版本不是受支持的个人版发行版本。")
+    return tuple(int(part) for part in match.groups())
+
+
+def check_source(version, installed_version, target_version):
     if version in XRAY_BUILDS:
         for name, digest in XRAY_BUILDS[version].items():
             require(hashlib.sha256((BIN / name).read_bytes()).hexdigest() == digest,
                     "当前程序与原 Xray 发行包不一致，已停止。")
+        expected_installed = "v2.6.1-xray.1" if version == "v2.6.1" else version
+        require(installed_version in (version, expected_installed),
+                "1pctl 版本与面板记录不一致，已停止升级。")
+        normalized_installed = "v2.6.1-xray.1" if installed_version == "v2.6.1" else installed_version
+        require(version_key(normalized_installed) < version_key(target_version),
+                "目标发行版本必须高于当前个人版。")
         return "from-xray"
-    require(version == LEGACY, "仅支持 v2.6.1-custom.1、v2.6.1-xray.1 或 v2.6.1-xray.2。新版请使用面板内更新。")
+    if PERSONAL_VERSION.fullmatch(version):
+        require(installed_version == version,
+                "1pctl 版本与面板记录不一致，已停止升级。")
+        require(version_key(version) < version_key(target_version),
+                "目标发行版本必须高于当前个人版。")
+        return "from-xray"
+    require(version == LEGACY, "当前安装版本不受此升级脚本支持。请检查面板中的版本和更新状态。")
+    require(version_key(target_version) > version_key("v2.6.1-xray.1"),
+            "旧版迁移只能升级到较新的 Xray 个人版发行版本。")
     origin = json.loads(Path("/usr/local/lib/1panel-custom/source.json").read_text())
     require(origin.get("version") == LEGACY and origin.get("commit") == "56a4e767f19e0af8820a719a936fa6aa5146f348",
             "当前程序与旧自用版发行记录不一致。")
@@ -107,10 +128,36 @@ def atomic(src, dest, mode):
             os.unlink(temp)
 
 
-def snapshot(database, parent):
+def service_file(name):
+    output = subprocess.check_output(
+        ["systemctl", "show", "-p", "FragmentPath", "--value", name], text=True
+    ).strip()
+    path = Path(output)
+    require(path.is_absolute(), "无法确认 systemd 服务文件：" + name)
+    path = path.resolve(strict=True)
+    require(path.is_file() and not path.is_symlink(),
+            "无法确认 systemd 服务文件：" + name)
+    return path
+
+
+def copy_directory(source, destination):
+    if source.is_dir():
+        shutil.copytree(source, destination, dirs_exist_ok=True)
+
+
+def snapshot(database, parent, service_files):
     backup = Path(tempfile.mkdtemp(prefix="switch-", dir=parent))
     for n in NAMES:
         shutil.copy2(BIN / n, backup / n)
+    saved_services = backup / "service-files"
+    saved_services.mkdir()
+    service_map = {}
+    for name, path in service_files.items():
+        saved_name = name + ".service"
+        shutil.copy2(path, saved_services / saved_name)
+        service_map[saved_name] = str(path)
+    (backup / "service-files.json").write_text(json.dumps(service_map, indent=2))
+    copy_directory(BIN / "lang", backup / "lang")
     with sqlite3.connect(database.as_uri()+"?mode=ro", uri=True) as src, sqlite3.connect(backup/"core.db") as dst:
         src.backup(dst)
     print("本次备份", backup, flush=True)
@@ -120,6 +167,15 @@ def snapshot(database, parent):
 def restore(backup, database):
     for n in NAMES:
         atomic(backup / n, BIN / n, (backup / n).stat().st_mode & 0o777)
+    service_map_path = backup / "service-files.json"
+    if service_map_path.is_file():
+        service_map = json.loads(service_map_path.read_text())
+        for saved_name, destination in service_map.items():
+            original = backup / "service-files" / saved_name
+            target = Path(destination)
+            atomic(original, target, original.stat().st_mode & 0o777)
+        copy_directory(backup / "lang", BIN / "lang")
+        systemctl("daemon-reload")
     # 只回退菜单、版本和本模块的迁移记录，保留后续产生的用户和站点数据。
     old = preferences(backup / "core.db")
     with sqlite3.connect(backup / "core.db") as src, sqlite3.connect(database) as conn:
@@ -159,6 +215,9 @@ def main():
     template = (PKG / "1pctl").read_text().splitlines()
     require(re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+-xray\.[0-9]+", build)
             and "ORIGINAL_VERSION=" + build in template, "安装包的发行标签与 1pctl 不一致。")
+    require(all((PKG / "initscript" / (name + ".service")).is_file() for name in NAMES[:2]),
+            "安装包缺少 systemd 服务文件。")
+    service_files = {name: service_file(name + ".service") for name in NAMES[:2]}
     if undo:
         src = Path(args[1])
         marker = "from-xray" if (src / "from-xray").is_file() else "from-custom"
@@ -177,9 +236,10 @@ def main():
         target_version = LEGACY
         if marker == "from-xray":
             target_version = previous["SystemVersion"]
-            require(target_version in XRAY_BUILDS, "无法识别备份中的版本。")
+            require(target_version in XRAY_BUILDS or PERSONAL_VERSION.fullmatch(target_version),
+                    "无法识别备份中的版本。")
     else:
-        marker = check_source(vals["ORIGINAL_VERSION"])
+        marker = check_source(vals["ORIGINAL_VERSION"], info["SystemVersion"], build)
         keys = ("BASE_DIR", "ORIGINAL_PORT", "ORIGINAL_ENTRANCE", "ORIGINAL_USERNAME", "ORIGINAL_PASSWORD", "LANGUAGE", "PANEL_EDITION")
         control = "".join((k+"="+vals[k] if k in keys else line)+"\n"
                           for line in template for k in (line.split("=", 1)[0],))
@@ -187,7 +247,7 @@ def main():
         target_version = build
     ready(database, info["SSL"], 4)
     if args == ["--check"]:
-        print("旧版检查通过。未替换程序。迁移会保留面板的 SSL 选择。")
+        print("升级检查通过。未替换程序。操作会保留面板的 SSL 选择。")
         return
     parent.mkdir(mode=0o700, exist_ok=True)
     require(parent.stat().st_uid == 0 and not parent.stat().st_mode & 0o077, "请检查备份目录权限。")
@@ -195,7 +255,7 @@ def main():
     backup = None
     try:
         systemctl("stop", *NAMES[:2])
-        backup = snapshot(database, parent)
+        backup = snapshot(database, parent, service_files)
         if undo:
             restore(src, database)
         else:
@@ -204,6 +264,11 @@ def main():
             for n in NAMES[:2]:
                 atomic(PKG / n, BIN / n, 0o755)
             atomic(backup/"official-1pctl", BIN/"1pctl", 0o700)
+            for name, destination in service_files.items():
+                atomic(PKG / "initscript" / (name + ".service"), destination,
+                       destination.stat().st_mode & 0o777)
+            copy_directory(PKG / "lang", BIN / "lang")
+            systemctl("daemon-reload")
         systemctl("start", *NAMES[:2])
         ready(database, target_ssl, 50)
         after = preferences(database)
@@ -221,7 +286,7 @@ def main():
         ready(database, info["SSL"], 50)
         print("已重新启动切换前的版本。", file=sys.stderr)
         raise
-    print("已回退到旧版，请使用原入口登录。" if undo else "迁移成功。请用原入口登录，侧栏可见 Xray。")
+    print("已回退到旧版，请使用原入口登录。" if undo else "个人版升级成功。请使用原入口登录。")
 
 
 if __name__ == "__main__":
