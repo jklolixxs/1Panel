@@ -57,6 +57,9 @@ jobs:
           npm ci --no-audit --no-fund
           node --max-old-space-size=8192 node_modules/vite/bin/vite.js build --mode production
 
+      - name: Prepare KVM helper
+        run: bash agent/utils/vm/helper/prepare.sh
+
       - name: Build core and agent (linux/amd64)
         env:
           GOOS: linux
